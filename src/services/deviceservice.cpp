@@ -63,6 +63,12 @@ public:
     {
         auto& devices = context.devices();
 
+        if (xml.hasTagName ("ELEMENT_DEVICES"))
+            return devices.initialise (DeviceManager::maxAudioChannels,
+                                       DeviceManager::maxAudioChannels,
+                                       &xml,
+                                       false);
+
         juce::AudioDeviceManager::AudioDeviceSetup setup;
         const auto legacyName = xml.getStringAttribute ("audioDeviceName");
         if (legacyName.isNotEmpty())

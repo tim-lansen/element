@@ -97,7 +97,7 @@ struct RootGraphHolder
 
     /** This will create a root graph processor/controller and load it if not
         done already. Properties are set from the model, so make sure they are
-        correct before calling this 
+        correct before calling this
      */
     bool attach (AudioEnginePtr engine)
     {
@@ -247,8 +247,8 @@ public:
     }
 
     /** This returns a GraphManager for the provided node. The
-        passed in node is expected to have type="graph" 
-        
+        passed in node is expected to have type="graph"
+
         NOTE: this is a recursive operation
      */
     GraphManager* findGraphManagerFor (const Node& graph)
@@ -532,9 +532,9 @@ void EngineService::connectChannels (const Node& graph, const uint32 s, const in
         if (! src || ! dst)
             return;
         // clang-format off
-        addConnection (src->nodeId, 
-            src->getPortForChannel (PortType::Audio, sc, false), 
-            dst->nodeId, 
+        addConnection (src->nodeId,
+            src->getPortForChannel (PortType::Audio, sc, false),
+            dst->nodeId,
             dst->getPortForChannel (PortType::Audio, dc, true));
         // clang-format on
     }
@@ -716,6 +716,11 @@ void EngineService::removeNode (const Node& node)
 
     if (auto gp = dynamic_cast<GraphNode*> (graph.getObject()))
     {
+        // Root audio nodes represent selected devices. Removing one must not
+        // clear the channel ranges belonging to every other device.
+        if (dynamic_cast<RootGraph*> (gp) != nullptr)
+            return;
+
         const bool asyncNotify = false;
         // workaround: removal of a duplex node in reality has
         // cleared the graph's ports
@@ -841,14 +846,14 @@ void EngineService::setRootNode (const Node& newRootNode)
     // saving this for reference. graphs will need to be
     // explicitly de-activated by users to unload them
     // moving forward - MRF
-    
+
     /* Unload the active graph if necessary */
     auto* active = graphs->findActiveInEngine();
     if (active && active != holder)
     {
         if (auto* gui = sibling<GuiService>())
             gui->closeAllPluginWindows();
-        
+
         if (! (bool) active->model.getProperty(tags::persistent) && active->attached())
         {
             active->controller->savePluginStates();

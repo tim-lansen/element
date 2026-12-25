@@ -549,4 +549,26 @@ BOOST_FIXTURE_TEST_CASE (EventDrivenResumeAttemptsOnce, MonitorFixture)
     BOOST_CHECK_EQUAL (backend.openCalls, 1);
 }
 
+BOOST_FIXTURE_TEST_CASE (AggregateDeviceStateRemainsActiveAndRestores, MonitorFixture)
+{
+    auto xml = makeSetup ("Element Multi-Device", "Multi-Device", "Multi-Device");
+    xml->setTagName ("ELEMENT_DEVICES");
+    backend.openFromSetup (*xml);
+    monitor.seed (std::move (xml));
+
+    monitor.onChangeEvent();
+    BOOST_CHECK (monitor.status().state == AudioDeviceMonitor::State::active);
+    BOOST_CHECK_EQUAL (backend.persistCalls, 0);
+
+    backend.present = false;
+    monitor.onChangeEvent();
+    BOOST_REQUIRE (monitor.status().state == AudioDeviceMonitor::State::waiting);
+
+    backend.present = true;
+    for (int i = 0; i < AudioDeviceMonitor::reconnectPollTicks; ++i)
+        monitor.onTimerTick();
+    BOOST_CHECK (monitor.status().state == AudioDeviceMonitor::State::active);
+    BOOST_CHECK_EQUAL (backend.openCalls, 1);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

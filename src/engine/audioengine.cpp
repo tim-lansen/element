@@ -118,7 +118,7 @@ struct RootGraphRender : public AsyncUpdater
             audioOut.clear (i, 0, numOutputSamples);
         midiOut.clear();
 
-        /** Single or Multi threaded, the end result of either of these calls 
+        /** Single or Multi threaded, the end result of either of these calls
          * is audioOut and midiOut being the result of the render */
         if (! taskManager)
         {
@@ -333,8 +333,8 @@ private:
             }
 
             // clang-format off
-            if (switchedActiveGraph && 
-                 ((activeGraph->isSingle() && graph == priorActiveGraph) || 
+            if (switchedActiveGraph &&
+                 ((activeGraph->isSingle() && graph == priorActiveGraph) ||
                   (renderModeChanged && ! activeGraph->isSingle() && graph->isSingle() && graph == priorActiveGraph))
                )
             {
@@ -342,7 +342,7 @@ private:
                 for (int i = 0; i < numOutputChans; ++i)
                     audioOut.addFromWithRamp (i, 0, audioTemp.getReadPointer (i), numOutputSamples, 1.f, 0.f);
             }
-            else if ((graph == activeGraph && graph->isSingle()) || 
+            else if ((graph == activeGraph && graph->isSingle()) ||
                      (! graph->isSingle() && (activeGraph != nullptr) && ! activeGraph->isSingle()))
             {
                 // if it's the current single graph or both are parallel...
@@ -876,6 +876,27 @@ public:
         graphs.prepareBuffers (numInputChans, numOutputChans, blockSize);
         applyMultithreadingConfig();
 
+        for (int i = 0; i < graphs.size(); ++i)
+        {
+            auto* graph = graphs.getGraph (i);
+            bool portsChanged = false;
+            if (graph->getNumPorts (PortType::Audio, true) != numInputChans)
+            {
+                graph->setNumPorts (PortType::Audio, numInputChans, true, false);
+                portsChanged = true;
+            }
+            if (graph->getNumPorts (PortType::Audio, false) != numOutputChans)
+            {
+                graph->setNumPorts (PortType::Audio, numOutputChans, false, false);
+                portsChanged = true;
+            }
+            if (! portsChanged)
+            {
+                graph->refreshPorts();
+                graph->portsChanged();
+            }
+        }
+
         while (inMeters.size() < numInputChans)
             inMeters.add (new AudioEngine::LevelMeter());
         while (outMeters.size() < numOutputChans)
@@ -1250,7 +1271,7 @@ void AudioEngine::applySettings (Settings& settings)
     // clang-format off
     priv->generateMidiClock.set (runMode == RunMode::Plugin ? 0
         : settings.generateMidiClock() ? 1 : 0);
-    priv->sendMidiClockToInput.set (runMode == RunMode::Plugin ? 0 
+    priv->sendMidiClockToInput.set (runMode == RunMode::Plugin ? 0
         : settings.sendMidiClockToInput() ? 1 : 0);
     // clang-format on
     priv->midiOutLatency.set (settings.getMidiOutLatency());

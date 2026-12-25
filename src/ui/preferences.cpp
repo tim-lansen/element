@@ -21,6 +21,8 @@
 #include "auth.hpp"
 #include "services/oscservice.hpp"
 #include "ui/buttons.hpp"
+#include "ui/multidevicesettings.hpp"
+#include "ui/virtualcablesettings.hpp"
 #include "ui/viewhelpers.hpp"
 
 namespace element {
@@ -606,7 +608,8 @@ private:
 };
 
 //==============================================================================
-class AudioSettingsComponent : public SettingsPage
+class AudioSettingsComponent : public SettingsPage,
+                               private ChangeListener
 {
 public:
     AudioSettingsComponent (Context& g)
@@ -617,7 +620,6 @@ public:
     {
         addAndMakeVisible (devs);
         devs.setItemHeight (22);
-
         addAndMakeVisible (experimentalLabel);
         experimentalLabel.setText ("Experimental");
         addAndMakeVisible (multithreadingLabel);
@@ -626,17 +628,23 @@ public:
         addAndMakeVisible (multithreadingConfig);
         multithreadingConfig.stabilize();
 
+        devices.addChangeListener (this);
+        updateMode();
         setSize (300, 400);
     }
 
-    ~AudioSettingsComponent()
+    ~AudioSettingsComponent() override
     {
+        devices.removeChangeListener (this);
     }
 
     void resized() override
     {
         Rectangle<int> r (getLocalBounds());
-        devs.setBounds (r.removeFromTop (devs.getHeight()));
+        const auto deviceHeight = multiDevice != nullptr ? jmax (0, getHeight() - 60) : devs.getHeight();
+        devs.setBounds (r.removeFromTop (deviceHeight));
+        if (multiDevice != nullptr)
+            multiDevice->setBounds (devs.getBounds());
 
         // this will cause the experimental settings to position correctly
         layoutExperimentalSettings();
@@ -656,7 +664,7 @@ public:
 private:
     Settings& settings;
     juce::AudioDeviceSelectorComponent devs;
-    [[maybe_unused]] DeviceManager& devices;
+    DeviceManager& devices;
 
     void layoutExperimentalSettings()
     {
@@ -734,6 +742,27 @@ private:
                 e->applySettings (world.settings());
         }
     } multithreadingConfig;
+
+    std::unique_ptr<MultiDeviceSettingsComponent> multiDevice;
+
+    void updateMode()
+    {
+        const auto multi = devices.isMultiDeviceEnabled();
+        if (multi && multiDevice == nullptr)
+            multiDevice = std::make_unique<MultiDeviceSettingsComponent> (devices);
+        else if (! multi)
+            multiDevice.reset();
+
+        devs.setVisible (! multi);
+        if (multiDevice != nullptr)
+            addAndMakeVisible (*multiDevice);
+        resized();
+    }
+
+    void changeListenerCallback (ChangeBroadcaster*) override
+    {
+        updateMode();
+    }
 };
 
 //==============================================================================
@@ -1275,7 +1304,7 @@ private:
     }
 
     /** Initiates the OAuth authorization flow.
-        
+
         Opens the user's default browser to kushview.net OAuth page.
         The website will redirect back to the app via custom URL scheme
         after successful authentication.
@@ -1396,6 +1425,10 @@ Component* Preferences::createPageForName (const String& name)
     {
         return new AudioSettingsComponent (_context);
     }
+    else if (name == ELEMENT_VIRTUAL_CABLES_SETTINGS_NAME)
+    {
+        return new VirtualCableSettingsComponent (_context.devices());
+    }
     else if (name == ELEMENT_PLUGINS_PREFERENCE_NAME)
     {
         return new PluginSettingsComponent (_context);
@@ -1424,6 +1457,7 @@ void Preferences::addDefaultPages()
 
     addPage (ELEMENT_GENERAL_SETTINGS_NAME);
     addPage (ELEMENT_AUDIO_SETTINGS_NAME);
+    addPage (ELEMENT_VIRTUAL_CABLES_SETTINGS_NAME);
     addPage (ELEMENT_MIDI_SETTINGS_NAME);
 #if ! ELEMENT_SE
     addPage (ELEMENT_OSC_SETTINGS_NAME);

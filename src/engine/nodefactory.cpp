@@ -59,6 +59,11 @@ StringArray AudioProcessorFactory::findTypes (const juce::FileSearchPath& f, boo
     return _format->searchPathsForPlugins (f, r, a);
 }
 
+void AudioProcessorFactory::scan (const String& fileOrID, OwnedArray<PluginDescription>& out)
+{
+    _format->findAllTypesForFile (out, fileOrID);
+}
+
 //==============================================================================
 template <class NT>
 struct SingleNodeProvider : public NodeProvider
@@ -138,6 +143,11 @@ void NodeFactory::getPluginDescriptions (OwnedArray<PluginDescription>& out, con
         if (f->format() != EL_NODE_FORMAT_NAME)
             continue;
 
+        const int initialSize = out.size();
+        f->scan (ID, out);
+        if (out.size() > initialSize)
+            break;
+
         if (ProcessorPtr ptr = f->create (ID))
         {
             auto* desc = out.add (new PluginDescription());
@@ -213,6 +223,7 @@ void NodeFactory::hideAllTypes()
     denyIDs.add (EL_NODE_ID_CHANNELIZE);
     denyIDs.add (EL_NODE_ID_COMB_FILTER);
     denyIDs.add (EL_NODE_ID_COMPRESSOR);
+    denyIDs.add (EL_NODE_ID_DELAY);
     denyIDs.add (EL_NODE_ID_EQ_FILTER);
     denyIDs.add (EL_NODE_ID_FREQ_SPLITTER);
     denyIDs.add (EL_NODE_ID_MEDIA_PLAYER);

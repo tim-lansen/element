@@ -20,6 +20,7 @@ extern "C" {
 #define EL_NODE_ID_CHANNELIZE         "element.channelize"
 #define EL_NODE_ID_COMB_FILTER        "element.comb"
 #define EL_NODE_ID_COMPRESSOR         "element.compressor"
+#define EL_NODE_ID_DELAY              "element.delay"
 #define EL_NODE_ID_EQ_FILTER          "element.eqfilt"
 #define EL_NODE_ID_FREQ_SPLITTER      "element.freqsplit"
 #define EL_NODE_ID_MEDIA_PLAYER       "element.mediaPlayer"

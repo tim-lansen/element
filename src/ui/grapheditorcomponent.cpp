@@ -1,6 +1,8 @@
 // Copyright 2023 Kushview, LLC <info@kushview.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+
 #include <element/ui/popups.hpp>
 #include <element/node.hpp>
 #include <element/plugins.hpp>
@@ -798,6 +800,79 @@ void GraphEditorComponent::updateBlockComponents (const bool doPosition)
     }
 }
 
+void GraphEditorComponent::layoutAudioDeviceBlocks()
+{
+    static const Identifier autoLayout ("audioDeviceAutoLayout");
+    std::vector<BlockComponent*> inputs, outputs;
+    bool layoutRequested = false;
+
+    for (int i = 0; i < getNumChildComponents(); ++i)
+    {
+        auto* block = dynamic_cast<BlockComponent*> (getChildComponent (i));
+        if (block == nullptr || ! block->node.hasProperty ("audioDevice"))
+            continue;
+
+        layoutRequested = layoutRequested || static_cast<bool> (block->node.getProperty (autoLayout, false));
+        if (block->node.isAudioInputNode())
+            inputs.push_back (block);
+        else if (block->node.isAudioOutputNode())
+            outputs.push_back (block);
+    }
+
+    if (! layoutRequested)
+        return;
+
+    const auto byChannelOffset = [] (const BlockComponent* a, const BlockComponent* b) {
+        return static_cast<int> (a->node.getProperty ("audioDeviceOffset", 0))
+               < static_cast<int> (b->node.getProperty ("audioDeviceOffset", 0));
+    };
+    std::stable_sort (inputs.begin(), inputs.end(), byChannelOffset);
+    std::stable_sort (outputs.begin(), outputs.end(), byChannelOffset);
+
+    constexpr int margin = 24;
+    constexpr int horizontalGap = 32;
+    constexpr int groupGap = 96;
+    const auto layoutRow = [this, margin, horizontalGap] (const std::vector<BlockComponent*>& blocks, int y) {
+        if (blocks.empty())
+            return y;
+
+        auto rowWidth = horizontalGap * (static_cast<int> (blocks.size()) - 1);
+        for (const auto* block : blocks)
+            rowWidth += block->getWidth();
+
+        auto x = jmax (margin, (getWidth() - rowWidth) / 2);
+        auto bottom = y;
+        for (auto* block : blocks)
+        {
+            block->moveBlockTo (x, y);
+            x += block->getWidth() + horizontalGap;
+            bottom = jmax (bottom, block->getBottom());
+        }
+        return bottom;
+    };
+
+    const auto inputsBottom = layoutRow (inputs, margin);
+    auto outputsY = margin;
+    if (inputs.empty())
+    {
+        auto outputHeight = 0;
+        for (const auto* block : outputs)
+            outputHeight = jmax (outputHeight, block->getHeight());
+        outputsY = jmax (margin, getHeight() - outputHeight - margin);
+    }
+    else
+    {
+        outputsY = inputsBottom + groupGap;
+    }
+    layoutRow (outputs, outputsY);
+
+    for (auto* block : inputs)
+        block->node.data().removeProperty (autoLayout, nullptr);
+    for (auto* block : outputs)
+        block->node.data().removeProperty (autoLayout, nullptr);
+    ensureSize();
+}
+
 void GraphEditorComponent::stabilizeNodes()
 {
     for (int i = getNumChildComponents(); --i >= 0;)
@@ -840,6 +915,7 @@ void GraphEditorComponent::updateComponents (const bool doNodePositions)
     }
 
     updateBlockComponents (doNodePositions);
+    layoutAudioDeviceBlocks();
     updateConnectorComponents();
 }
 

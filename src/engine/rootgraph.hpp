@@ -46,6 +46,9 @@ public:
     void setPlayConfigFor (AudioIODevice* device);
     void setPlayConfigFor (const DeviceManager::AudioDeviceSetup& setup);
     void setPlayConfigFor (DeviceManager&);
+    juce::String getAudioChannelName (bool input, int channel) const;
+    virtual std::vector<AudioDeviceEndpoint> getAudioDeviceEndpoints (bool input) const;
+    virtual std::vector<AudioDeviceEndpoint> getConfiguredAudioDeviceEndpoints (bool input) const;
 
     inline constexpr RenderMode getRenderMode() const noexcept { return renderMode; }
     inline String getRenderModeSlug() const noexcept { return getSlugForRenderMode (renderMode); }

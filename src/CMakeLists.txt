@@ -5,7 +5,7 @@
 add_library(element STATIC)
 add_library(kv::element ALIAS element)
 
-set_target_properties(element PROPERTIES 
+set_target_properties(element PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     C_VISIBILITY_PRESET hidden
@@ -21,23 +21,28 @@ target_include_directories(element
         "${PROJECT_SOURCE_DIR}/src/lua/src"
         "${PROJECT_SOURCE_DIR}/deps/clap-juce-extensions/clap-libs/clap/include"
         "${PROJECT_SOURCE_DIR}/deps/clap-juce-extensions/clap-libs/clap-helpers/include"
-        "${Boost_INCLUDE_DIRS}"       
+        "${Boost_INCLUDE_DIRS}"
 )
 
-file(GLOB_RECURSE ELEMENT_SOURCES 
-    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" 
+file(GLOB_RECURSE ELEMENT_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/*.c")
+
+list(REMOVE_ITEM ELEMENT_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/installer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/asio_installer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/asiodriver.cpp")
 
 target_sources(element PRIVATE ${ELEMENT_SOURCES})
 
 if(APPLE)
-    target_sources(element PRIVATE 
+    target_sources(element PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/ui/nsviewwithparent.mm"
         "${CMAKE_CURRENT_SOURCE_DIR}/urlhandler.mm"
     )
 endif()
 
-target_compile_definitions(element 
+target_compile_definitions(element
     PUBLIC BOOST_ALL_NO_LIB=1)
 
 target_compile_options(element PRIVATE ${SUIL_CFLAGS_OTHER})
@@ -114,8 +119,16 @@ endif()
 
 if(WIN32 AND ELEMENT_ENABLE_ASIO)
     message("ASIO audio device support enabled")
-    target_include_directories(element PUBLIC "${ASIOSDK_SOURCE_DIR}/common")
+    target_include_directories(element PUBLIC "${asiosdk_SOURCE_DIR}/common")
     target_compile_definitions(element PUBLIC JUCE_ASIO=1)
+endif()
+
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_compile_definitions(element PRIVATE ELEMENT_VIRTUAL_WASAPI=1)
+    if(ELEMENT_ENABLE_ASIO)
+        target_compile_definitions(element PRIVATE ELEMENT_VIRTUAL_ASIO=1)
+    endif()
+    target_link_libraries(element PRIVATE setupapi newdev advapi32 ole32 shell32)
 endif()
 
 # VST2 enable host support

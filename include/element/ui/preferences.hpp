@@ -7,6 +7,7 @@
 
 #define ELEMENT_GENERAL_SETTINGS_NAME      "General"
 #define ELEMENT_AUDIO_SETTINGS_NAME        "Audio"
+#define ELEMENT_VIRTUAL_CABLES_SETTINGS_NAME "Virtual Cables"
 #define ELEMENT_MIDI_SETTINGS_NAME         "MIDI"
 #define ELEMENT_OSC_SETTINGS_NAME          "OSC"
 #define ELEMENT_PLUGINS_PREFERENCE_NAME    "Plugins"
@@ -29,7 +30,7 @@ public:
     void addDefaultPages();
 
     /** Set the current page
-        
+
         @param name The page to change to.
     */
     void setPage (const juce::String& name);

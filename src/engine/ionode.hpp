@@ -5,6 +5,7 @@
 
 #include <element/juce/core.hpp>
 #include <element/processor.hpp>
+#include <element/devices.hpp>
 
 namespace element {
 
@@ -69,6 +70,17 @@ public:
     const juce::String getInputChannelName (int channelIndex) const;
     const juce::String getOutputChannelName (int channelIndex) const;
 
+    /** Restricts an audio I/O node to one aggregate device and channel range. */
+    void configureAudioDevice (const juce::String& identifier,
+                               const juce::String& name,
+                               int offset,
+                               int count);
+    juce::String getAudioDeviceIdentifier() const { return audioDeviceIdentifier; }
+    int getAudioChannelOffset() const noexcept { return audioChannelOffset; }
+    int getAudioChannelCount() const noexcept { return audioChannelCount; }
+    AudioDeviceStatus getAudioDeviceStatus() const noexcept { return audioDeviceStatus; }
+    void setAudioDeviceStatus (AudioDeviceStatus status);
+
     //==========================================================================
     void refreshPorts() override;
     bool wantsContext() const noexcept override { return true; }
@@ -85,6 +97,10 @@ public:
 private:
     const IODeviceType type;
     GraphNode* graph;
+    juce::String audioDeviceIdentifier, audioDeviceName;
+    int audioChannelOffset = 0;
+    int audioChannelCount = -1;
+    AudioDeviceStatus audioDeviceStatus = AudioDeviceStatus::available;
     void updateName();
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IONode)
 };

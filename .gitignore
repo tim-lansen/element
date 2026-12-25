@@ -13,11 +13,14 @@ waf3-*
 .lock*
 build/
 build*/
+/.kimi-temp/
+/drivers/ElementVirtualCable/packages/
+/drivers/ElementVirtualCable/x64/
 *.pyc
 .DS_Store
 *.autosave
 node_modules
-*.dmg 
+*.dmg
 
 /.vscode/**/*.*
 .vscode/settings.json

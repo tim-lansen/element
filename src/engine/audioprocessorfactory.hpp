@@ -21,6 +21,7 @@ public:
     Processor* create (const String&) override;
     /** return a list of types contained in this provider. */
     StringArray findTypes (const juce::FileSearchPath&, bool, bool) override;
+    void scan (const juce::String& fileOrID, juce::OwnedArray<juce::PluginDescription>& out) override;
 
 private:
     class Format;

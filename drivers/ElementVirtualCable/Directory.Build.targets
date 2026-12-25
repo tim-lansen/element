@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <!-- The VS 2026 managed DPVerifierTask fails with a NullReferenceException.
+       Run the same WDK INF verifier directly instead of skipping validation. -->
+  <Target Name="ElementInfVerif"
+          Condition="'@(Inf)' != ''"
+          AfterTargets="StampInf"
+          BeforeTargets="PreBuildEvent">
+    <Exec Command="&quot;$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\c\Tools\10.0.28000.0\x64\infverif.exe&quot; /u &quot;%(Inf.CopyOutput)&quot;"
+          WorkingDirectory="$(ProjectDir)" />
+  </Target>
+</Project>

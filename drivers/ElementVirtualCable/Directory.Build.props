@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\build\native\Microsoft.Windows.WDK.x64.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\build\native\Microsoft.Windows.WDK.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.1721\build\native\Microsoft.Windows.SDK.cpp.x64.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.x64.10.0.28000.1721\build\native\Microsoft.Windows.SDK.cpp.x64.props') and '$(Platform)' == 'x64'" />
+  <Import Project="$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.10.0.28000.1721\build\native\Microsoft.Windows.SDK.cpp.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)packages\Microsoft.Windows.SDK.CPP.10.0.28000.1721\build\native\Microsoft.Windows.SDK.cpp.props')" />
+  <PropertyGroup Condition="'$(Platform)' == 'x64'">
+    <InfToolPath>$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\c\bin\10.0.28000.0\x64\</InfToolPath>
+    <InfToolArchitecture>Native64Bit</InfToolArchitecture>
+    <Inf2CatToolPath>$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x86.10.0.28000.3231\c\bin\10.0.28000.0\x86\</Inf2CatToolPath>
+    <Inf2CatToolArchitecture>Native32Bit</Inf2CatToolArchitecture>
+    <DrvCatToolPath>$(MSBuildThisFileDirectory)packages\Microsoft.Windows.WDK.x64.10.0.28000.3231\c\bin\10.0.28000.0\x64\</DrvCatToolPath>
+    <DrvCatToolArchitecture>Native64Bit</DrvCatToolArchitecture>
+    <ApiValidator_Arch>x64</ApiValidator_Arch>
+    <ApiExtractor_Arch>x64</ApiExtractor_Arch>
+  </PropertyGroup>
+</Project>

@@ -15,6 +15,7 @@
 #include "nodes/channelize.hpp"
 #include "nodes/combfilter.hpp"
 #include "nodes/compressor.hpp"
+#include "nodes/delay.hpp"
 #include "nodes/eqfilter.hpp"
 #include "nodes/freqsplitter.hpp"
 #include "nodes/mediaplayer.hpp"
@@ -98,6 +99,14 @@ void ElementAudioPluginFormat::findAllTypesForFile (OwnedArray<PluginDescription
         desc->numInputChannels = 2;
         desc->numOutputChannels = 2;
     }
+    else if (fileOrId == EL_NODE_ID_DELAY)
+    {
+        for (const int channels : { 1, 2, 4, 6 })
+        {
+            auto* const desc = ds.add (new PluginDescription());
+            DelayProcessor (channels).fillInPluginDescription (*desc);
+        }
+    }
     else if (fileOrId == EL_NODE_ID_WET_DRY)
     {
         auto* desc = ds.add (new PluginDescription());
@@ -171,6 +180,7 @@ StringArray ElementAudioPluginFormat::searchPathsForPlugins (const FileSearchPat
     StringArray results;
     results.add (EL_NODE_ID_COMB_FILTER);
     results.add (EL_NODE_ID_COMPRESSOR);
+    results.add (EL_NODE_ID_DELAY);
     results.add (EL_NODE_ID_EQ_FILTER);
     results.add (EL_NODE_ID_FREQ_SPLITTER);
     results.add (EL_NODE_ID_ALLPASS_FILTER);
@@ -208,6 +218,16 @@ AudioPluginInstance* ElementAudioPluginFormat::instantiatePlugin (const PluginDe
         base = std::make_unique<VolumeProcessor> (-30.0, 12.0, false);
     else if (desc.fileOrIdentifier == "element.volume.stereo" || desc.fileOrIdentifier == EL_NODE_ID_VOLUME)
         base = std::make_unique<VolumeProcessor> (-30.0, 12.0, true);
+
+    else if (desc.fileOrIdentifier == String (EL_NODE_ID_DELAY) + ".1ch")
+        base = std::make_unique<DelayProcessor> (1);
+    else if (desc.fileOrIdentifier == String (EL_NODE_ID_DELAY) + ".2ch"
+             || desc.fileOrIdentifier == EL_NODE_ID_DELAY)
+        base = std::make_unique<DelayProcessor> (2);
+    else if (desc.fileOrIdentifier == String (EL_NODE_ID_DELAY) + ".4ch")
+        base = std::make_unique<DelayProcessor> (4);
+    else if (desc.fileOrIdentifier == String (EL_NODE_ID_DELAY) + ".6ch")
+        base = std::make_unique<DelayProcessor> (6);
 
     else if (desc.fileOrIdentifier == EL_NODE_ID_WET_DRY)
         base = std::make_unique<WetDryProcessor>();

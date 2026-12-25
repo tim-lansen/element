@@ -61,7 +61,7 @@ endif()
 
 ## Standalone Application
 if(NOT APPLE)
-    # For backward compatibility with the old meson build, not-Mac installs 
+    # For backward compatibility with the old meson build, not-Mac installs
     # expect the exe name to be all lower case.
     set(ELEMENT_STANDALONE_PRODUCT_NAME "element")
 else()
@@ -126,7 +126,7 @@ elseif(WIN32)
     if(ELEMENT_ENABLE_UPDATER)
         target_link_libraries(element_app PRIVATE WinSparkle::WinSparkle)
         target_sources(element_app PRIVATE src/winsparkle.cc)
-        set_source_files_properties(src/winsparkle.cc PROPERTIES 
+        set_source_files_properties(src/winsparkle.cc PROPERTIES
             COMPILE_DEFINITIONS "ELEMENT_APPCAST_URL=\"${WIN_SPARKLE_FEED_URL}\";ELEMENT_EDDSA_PUBLIC_KEY=\"${WIN_SPARKLE_PUBLIC_KEY}\"")
         add_custom_command(TARGET element_app POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -136,6 +136,67 @@ elseif(WIN32)
     install(TARGETS element_app DESTINATION ${CMAKE_INSTALL_BINDIR})
 else()
     install(TARGETS element_app DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_executable(element_virtual_wasapi_install
+        src/virtualcable/installer.cpp
+        src/virtualcable/registry.cpp)
+    target_include_directories(element_virtual_wasapi_install PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(element_virtual_wasapi_install PRIVATE setupapi newdev advapi32 ole32)
+    set_target_properties(element_virtual_wasapi_install PROPERTIES
+        OUTPUT_NAME "element-virtual-wasapi-install"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+    add_dependencies(element_app element_virtual_wasapi_install)
+
+    set(ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR
+        "${PROJECT_SOURCE_DIR}/drivers/ElementVirtualCable/x64/$<CONFIG>/ElementVirtualCable")
+    add_custom_command(TARGET element_app POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:element_app>/driver")
+    foreach(driver_artifact ElementVirtualCable.inf ElementVirtualCable.sys ElementVirtualCable.cat)
+        add_custom_command(TARGET element_app POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/${driver_artifact}"
+                    "$<TARGET_FILE_DIR:element_app>/driver")
+    endforeach()
+
+    install(TARGETS element_virtual_wasapi_install RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.inf"
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.sys"
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.cat"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/driver")
+endif()
+
+if(WIN32 AND ELEMENT_ENABLE_ASIO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_library(element_virtual_asio MODULE
+        src/virtualcable/asiodriver.cpp
+        src/virtualcable/asioregistry.cpp
+        src/virtualcable/sharedmemory.cpp)
+    target_include_directories(element_virtual_asio PRIVATE
+        "${PROJECT_SOURCE_DIR}/src"
+        "${asiosdk_SOURCE_DIR}/common")
+    target_link_libraries(element_virtual_asio PRIVATE advapi32 avrt ole32)
+    set_target_properties(element_virtual_asio PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "ElementVirtualASIO"
+        SUFFIX ".dll"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>"
+        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+
+    add_executable(element_virtual_asio_install
+        src/virtualcable/asio_installer.cpp
+        src/virtualcable/asioregistry.cpp)
+    target_include_directories(element_virtual_asio_install PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(element_virtual_asio_install PRIVATE advapi32 ole32)
+    set_target_properties(element_virtual_asio_install PROPERTIES
+        OUTPUT_NAME "element-virtual-asio-install"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+    add_dependencies(element_app element_virtual_asio element_virtual_asio_install)
+
+    install(TARGETS element_virtual_asio element_virtual_asio_install
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(ELEMENT_BUILD_PLUGINS)
@@ -170,7 +231,7 @@ if(ELEMENT_BUILD_PLUGINS)
     target_link_libraries(element_instrument PRIVATE kv::element)
     element_setup_plugin(element_instrument)
     element_install_plugin(element_instrument)
-    
+
     ## Effect Plugin
     juce_add_plugin(element_effect
         PLUGIN_NAME                 "Element FX"
@@ -183,7 +244,7 @@ if(ELEMENT_BUILD_PLUGINS)
         AU_MAIN_TYPE                kAudioUnitType_Effect
 
         LV2URI                      "https://kushview.net/plugins/element-fx"
-        
+
         IS_SYNTH                    OFF
         NEEDS_MIDI_INPUT            ON
         NEEDS_MIDI_OUTPUT           OFF
@@ -207,7 +268,7 @@ if(ELEMENT_BUILD_PLUGINS)
             BUILD_VERSION               "${PROJECT_VERSION}.${ELEMENT_BUILD_NUMBER}"
             PLUGIN_MANUFACTURER_CODE    KshV
             PLUGIN_CODE                 ElMX
-            
+
             BUNDLE_ID                   "net.kushview.plugins.ElementMFX"
             AU_MAIN_TYPE                kAudioUnitType_MIDIProcessor
 
@@ -221,7 +282,7 @@ if(ELEMENT_BUILD_PLUGINS)
         target_sources(element_midi_effect PRIVATE src/plugins/midieffect.cc)
         target_link_libraries(element_midi_effect PRIVATE kv::element)
         element_setup_plugin(element_midi_effect)
-        
+
         # MFX version is AU only so function helper won't work here.
         install(TARGETS element_midi_effect_AU
             LIBRARY DESTINATION "Library/Audio/Plug-Ins/Components"
