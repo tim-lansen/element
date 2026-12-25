@@ -15,6 +15,8 @@
 
 #include "utils.hpp"
 
+#include <algorithm>
+
 namespace element {
 
 //==============================================================================
@@ -60,10 +62,141 @@ struct IONodeEnforcer
 
 private:
     GraphManager& manager;
+
+    static const Identifier& deviceIdTag()
+    {
+        static const Identifier tag ("audioDevice");
+        return tag;
+    }
+
+    static const Identifier& deviceOffsetTag()
+    {
+        static const Identifier tag ("audioDeviceOffset");
+        return tag;
+    }
+
+    static const Identifier& deviceChannelsTag()
+    {
+        static const Identifier tag ("audioDeviceChannels");
+        return tag;
+    }
+
+    static String getEndpointDisplayName (const String& fullName)
+    {
+        auto name = fullName.fromLastOccurrenceOf ("/", false, false).trim();
+        if (name.endsWithChar (')'))
+        {
+            const auto suffix = name.lastIndexOfChar ('(');
+            if (suffix > 0)
+                name = name.substring (0, suffix).trim();
+        }
+        return name.isNotEmpty() ? name : fullName.trim();
+    }
+
+    static void updateEndpointModel (GraphManager& manager,
+                                     const ProcessorPtr& node,
+                                     const AudioDeviceEndpoint& endpoint)
+    {
+        auto model = manager.getNodeModelForId (node->nodeId);
+        model.setProperty (deviceIdTag(), endpoint.identifier);
+        model.setProperty (deviceOffsetTag(), endpoint.channelOffset);
+        model.setProperty (deviceChannelsTag(), endpoint.numChannels);
+        model.setProperty ("audioDeviceStatus", static_cast<int> (endpoint.status));
+        model.setProperty (tags::name, getEndpointDisplayName (endpoint.name));
+        model.resetPorts();
+    }
+
+    void syncAudioDevices (RootGraph& root, bool input)
+    {
+        const auto type = input ? IONode::audioInputNode : IONode::audioOutputNode;
+        const auto activeEndpoints = root.getAudioDeviceEndpoints (input);
+        const auto configuredEndpoints = root.getConfiguredAudioDeviceEndpoints (input);
+        std::vector<AudioDeviceEndpoint> endpoints = activeEndpoints;
+        for (auto& endpoint : endpoints)
+            endpoint.status = AudioDeviceStatus::available;
+
+        const auto canonicalIdentifier = [] (String identifier) {
+            return identifier.endsWith (":output") ? identifier.dropLastCharacters (7) : identifier;
+        };
+        for (const auto& configured : configuredEndpoints)
+        {
+            const auto identifier = canonicalIdentifier (configured.identifier);
+            const auto active = std::find_if (endpoints.begin(), endpoints.end(), [&] (const auto& endpoint) {
+                return canonicalIdentifier (endpoint.identifier) == identifier;
+            });
+            if (active == endpoints.end())
+                endpoints.push_back (configured);
+        }
+
+        Array<ProcessorPtr> existing;
+        for (int i = 0; i < manager.getNumNodes(); ++i)
+        {
+            auto node = manager.getNode (i);
+            if (auto* io = dynamic_cast<IONode*> (node.get()); io != nullptr && io->getType() == type)
+                existing.add (node);
+        }
+
+        const auto totalChannels = root.getNumPorts (PortType::Audio, input);
+        if (endpoints.empty() && configuredEndpoints.empty() && totalChannels > 0)
+            endpoints.push_back ({ "default", input ? "Audio Inputs" : "Audio Outputs", 0, totalChannels });
+
+        std::vector<bool> used (static_cast<size_t> (existing.size()), false);
+        for (auto endpoint : endpoints)
+        {
+            int match = -1;
+            for (int i = 0; i < existing.size(); ++i)
+            {
+                auto* io = dynamic_cast<IONode*> (existing.getUnchecked (i).get());
+                if (! used[static_cast<size_t> (i)]
+                    && canonicalIdentifier (io->getAudioDeviceIdentifier()) == canonicalIdentifier (endpoint.identifier))
+                {
+                    match = i;
+                    break;
+                }
+            }
+
+            if (match >= 0)
+            {
+                used[static_cast<size_t> (match)] = true;
+                auto node = existing.getUnchecked (match);
+                auto* io = dynamic_cast<IONode*> (node.get());
+                if (endpoint.status != AudioDeviceStatus::available && io->getAudioChannelCount() > 0)
+                    endpoint.numChannels = io->getAudioChannelCount();
+                io->configureAudioDevice (endpoint.identifier,
+                                          getEndpointDisplayName (endpoint.name),
+                                          endpoint.channelOffset,
+                                          endpoint.numChannels);
+                io->setAudioDeviceStatus (endpoint.status);
+                updateEndpointModel (manager, node, endpoint);
+                continue;
+            }
+
+            ValueTree data (types::Node);
+            data.setProperty (tags::format, "Internal", nullptr)
+                .setProperty (tags::identifier, input ? "audio.input" : "audio.output", nullptr)
+                .setProperty (tags::name, getEndpointDisplayName (endpoint.name), nullptr)
+                .setProperty (deviceIdTag(), endpoint.identifier, nullptr)
+                .setProperty (deviceOffsetTag(), endpoint.channelOffset, nullptr)
+                .setProperty (deviceChannelsTag(), endpoint.numChannels, nullptr)
+                .setProperty ("audioDeviceStatus", static_cast<int> (endpoint.status), nullptr)
+                .setProperty ("audioDeviceAutoLayout", true, nullptr);
+            const auto nodeId = manager.addNode (Node (data, false));
+            if (auto model = manager.getNodeModelForId (nodeId); model.isValid())
+                model.getBlockValueTree().setProperty (tags::displayMode, "compact", nullptr);
+        }
+
+        // A device is removed only when the user removed it from Audio settings.
+        // Temporarily missing and disabled devices keep their nodes and connections.
+        for (int i = 0; i < existing.size(); ++i)
+            if (! used[static_cast<size_t> (i)])
+                manager.removeNode (existing.getUnchecked (i)->nodeId);
+    }
+
     void addMissingIONodes()
     {
         auto& graph (manager.getGraph());
         Node model (manager.getGraphModel());
+        auto* root = dynamic_cast<RootGraph*> (&graph);
 
         const bool wantsAudioIn = graph.getNumPorts (PortType::Audio, true) > 0;
         const bool wantsAudioOut = graph.getNumPorts (PortType::Audio, false) > 0;
@@ -79,10 +212,8 @@ private:
             if (auto* ioProc = dynamic_cast<IONode*> (node.get()))
             {
                 const auto type = ioProc->getType();
-                // Keep the first IO node found for each type; any additional
-                // ones are duplicates (see the re-entrancy bug fixed in
-                // IONode::setParentGraph) and get removed below. This also
-                // repairs sessions already corrupted by that bug on load.
+                if (root != nullptr && (type == IONode::audioInputNode || type == IONode::audioOutputNode))
+                    continue;
                 if (ioNodes[type] == nullptr)
                     ioNodes[type] = node;
                 else
@@ -92,19 +223,19 @@ private:
 
         for (int t = 0; t < IONode::numDeviceTypes; ++t)
         {
+            if (root != nullptr && (t == IONode::audioInputNode || t == IONode::audioOutputNode))
+                continue;
+
             if (nullptr != ioNodes[t])
             {
                 if (t == IONode::audioInputNode && ! wantsAudioIn)
                     nodesToRemove.add (ioNodes[t]->nodeId);
                 if (t == IONode::audioOutputNode && ! wantsAudioOut)
                     nodesToRemove.add (ioNodes[t]->nodeId);
-                ;
                 if (t == IONode::midiInputNode && ! wantsMidiIn)
                     nodesToRemove.add (ioNodes[t]->nodeId);
-                ;
                 if (t == IONode::midiOutputNode && ! wantsMidiOut)
                     nodesToRemove.add (ioNodes[t]->nodeId);
-                ;
                 continue;
             }
 
@@ -151,6 +282,12 @@ private:
 
         for (const auto& nodeId : nodesToRemove)
             manager.removeNode (nodeId);
+
+        if (root != nullptr)
+        {
+            syncAudioDevices (*root, true);
+            syncAudioDevices (*root, false);
+        }
 
         model.resetPorts();
     }
@@ -796,6 +933,16 @@ void GraphManager::setupNode (const ValueTree& data, ProcessorPtr obj)
     Node node (data, false);
     node.setProperty (tags::type, obj->getTypeString())
         .setProperty (tags::object, obj.get());
+
+    if (auto* io = dynamic_cast<IONode*> (obj.get()); io != nullptr && node.hasProperty ("audioDevice"))
+    {
+        io->configureAudioDevice (node.getProperty ("audioDevice").toString(),
+                                  node.getName(),
+                                  node.getProperty ("audioDeviceOffset", 0),
+                                  node.getProperty ("audioDeviceChannels", -1));
+        io->setAudioDeviceStatus (static_cast<AudioDeviceStatus> (
+            static_cast<int> (node.getProperty ("audioDeviceStatus", 0))));
+    }
 
     PortArray ins, outs;
     node.getPorts (ins, outs, PortType::Audio);

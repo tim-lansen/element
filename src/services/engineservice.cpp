@@ -648,6 +648,11 @@ void EngineService::removeNode (const Node& node)
 
     if (auto gp = dynamic_cast<GraphNode*> (graph.getObject()))
     {
+        // Root audio nodes represent selected devices. Removing one must not
+        // clear the channel ranges belonging to every other device.
+        if (dynamic_cast<RootGraph*> (gp) != nullptr)
+            return;
+
         const bool asyncNotify = false;
         // workaround: removal of a duplex node in reality has
         // cleared the graph's ports

@@ -562,6 +562,26 @@ public:
         channels.calloc ((size_t) jmax (numChansIn, numChansOut) + 2);
 
         graphs.prepareBuffers (numInputChans, numOutputChans, blockSize);
+        for (int i = 0; i < graphs.size(); ++i)
+        {
+            auto* graph = graphs.getGraph (i);
+            bool portsChanged = false;
+            if (graph->getNumPorts (PortType::Audio, true) != numInputChans)
+            {
+                graph->setNumPorts (PortType::Audio, numInputChans, true, false);
+                portsChanged = true;
+            }
+            if (graph->getNumPorts (PortType::Audio, false) != numOutputChans)
+            {
+                graph->setNumPorts (PortType::Audio, numOutputChans, false, false);
+                portsChanged = true;
+            }
+            if (! portsChanged)
+            {
+                graph->refreshPorts();
+                graph->portsChanged();
+            }
+        }
 
         while (inMeters.size() < numInputChans)
             inMeters.add (new AudioEngine::LevelMeter());

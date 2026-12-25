@@ -1,0 +1,135 @@
+; Copyright (c) Microsoft Corporation All Rights Reserved
+; Copyright 2026 Kushview, LLC
+; Based on the Microsoft Simple Audio Sample.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = MEDIA
+Provider    = %ProviderName%
+ClassGUID   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+DriverVer = 12/25/2026,4.37.0.1
+CatalogFile = ElementVirtualCable.cat
+PnpLockDown = 1
+
+[SourceDisksNames]
+222="Element Virtual Cable Driver Disk","",222
+
+[SourceDisksFiles]
+ElementVirtualCable.sys=222
+
+[Manufacturer]
+%MfgName%=Element,NTamd64.10.0...22000
+
+[Element.NTamd64.10.0...22000]
+%DeviceDesc%=ElementVirtualCable, Root\ElementVirtualCable
+
+[DestinationDirs]
+ElementVirtualCable.CopyList=13
+
+[ElementVirtualCable.CopyList]
+ElementVirtualCable.sys
+
+[ElementVirtualCable.AddReg]
+HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+HKR,,Driver,,ElementVirtualCable.sys
+HKR,Drivers,SubClasses,,"wave,midi,mixer"
+HKR,Drivers\wave\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\midi\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+HKR,Drivers\wave\wdmaud.drv,Description,,%DeviceDesc%
+HKR,Drivers\midi\wdmaud.drv,Description,,%DeviceDesc%
+HKR,Drivers\mixer\wdmaud.drv,Description,,%DeviceDesc%
+HKR,MediaCategories\{d48deb08-fd1c-4d1e-b821-9064d49ae96e},Name,,"Element Virtual Cable"
+
+[ElementVirtualCable.NT]
+Include=ks.inf,wdmaudio.inf
+Needs=KS.Registration,WDMAUDIO.Registration
+CopyFiles=ElementVirtualCable.CopyList
+AddReg=ElementVirtualCable.AddReg
+
+[ElementVirtualCable.NT.Interfaces]
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_WaveSpeaker%,Element.I.WaveSpeaker
+AddInterface=%KSCATEGORY_RENDER%,%KSNAME_WaveSpeaker%,Element.I.WaveSpeaker
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_WaveSpeaker%,Element.I.WaveSpeaker
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_TopologySpeaker%,Element.I.TopologySpeaker
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_TopologySpeaker%,Element.I.TopologySpeaker
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_WaveMicArray1%,Element.I.WaveMicArray1
+AddInterface=%KSCATEGORY_REALTIME%,%KSNAME_WaveMicArray1%,Element.I.WaveMicArray1
+AddInterface=%KSCATEGORY_CAPTURE%,%KSNAME_WaveMicArray1%,Element.I.WaveMicArray1
+AddInterface=%KSCATEGORY_AUDIO%,%KSNAME_TopologyMicArray1%,Element.I.TopologyMicArray1
+AddInterface=%KSCATEGORY_TOPOLOGY%,%KSNAME_TopologyMicArray1%,Element.I.TopologyMicArray1
+
+[Element.I.WaveSpeaker]
+AddReg=Element.I.WaveSpeaker.AddReg
+[Element.I.WaveSpeaker.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%WaveRenderName%
+
+[Element.I.TopologySpeaker]
+AddReg=Element.I.TopologySpeaker.AddReg
+[Element.I.TopologySpeaker.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%TopologyRenderName%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+[Element.I.WaveMicArray1]
+AddReg=Element.I.WaveMicArray1.AddReg
+[Element.I.WaveMicArray1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%WaveCaptureName%
+
+[Element.I.TopologyMicArray1]
+AddReg=Element.I.TopologyMicArray1.AddReg
+[Element.I.TopologyMicArray1.AddReg]
+HKR,,CLSID,,%Proxy.CLSID%
+HKR,,FriendlyName,,%TopologyCaptureName%
+HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+
+[ElementVirtualCable.NT.Services]
+AddService=ElementVirtualCable,0x00000002,ElementVirtualCable.Service
+
+[ElementVirtualCable.Service]
+DisplayName=%ServiceDesc%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\ElementVirtualCable.sys
+
+[ElementVirtualCable.NT.HW]
+AddReg=ElementVirtualCable.HW.AddReg
+[ElementVirtualCable.HW.AddReg]
+HKR,,DeviceType,0x10001,0x0000001D
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)"
+
+[ElementVirtualCable.NT.Wdf]
+KmdfService=ElementVirtualCable,ElementVirtualCable.Wdf
+[ElementVirtualCable.Wdf]
+KmdfLibraryVersion=1.15
+
+[Strings]
+ProviderName="Kushview, LLC"
+MfgName="Kushview, LLC"
+DeviceDesc="Element Virtual WASAPI Cable"
+ServiceDesc="Element Virtual WASAPI Cable Driver"
+WaveRenderName="Element Virtual Cable Output"
+TopologyRenderName="Element Virtual Cable Output Topology"
+WaveCaptureName="Element Virtual Cable Input"
+TopologyCaptureName="Element Virtual Cable Input Topology"
+KSNAME_WaveSpeaker="WaveSpeaker"
+KSNAME_TopologySpeaker="TopologySpeaker"
+KSNAME_WaveMicArray1="WaveMicArray1"
+KSNAME_TopologyMicArray1="TopologyMicArray1"
+Proxy.CLSID="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_REALTIME="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+KSCATEGORY_TOPOLOGY="{DDA54A40-1E4C-11D1-A050-405705C10000}"
+KSNODETYPE_ANY="{00000000-0000-0000-0000-000000000000}"
+PKEY_AudioEndpoint_Association="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},2"
+PKEY_AudioEndpoint_Supports_EventDriven_Mode="{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E},7"
+PKEY_AudioEngine_OEMFormat="{E4870E26-3CC5-4CD2-BA46-CA0A9A70ED04},3"
+PKEY_AudioEngine_DeviceFormat="{F19F064D-082C-4E27-BC73-6882A1BB8E4C},0"
+

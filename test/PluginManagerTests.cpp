@@ -7,6 +7,7 @@
 #include <element/plugins.hpp>
 
 #include "engine/clapprovider.hpp"
+#include "testutil.hpp"
 #include "utils.hpp"
 
 using namespace element;
@@ -23,6 +24,22 @@ BOOST_AUTO_TEST_CASE (SupportedFormats)
     manager.addDefaultFormats();
     for (const auto& supported : Util::compiledAudioPluginFormats())
         BOOST_REQUIRE_MESSAGE (manager.isAudioPluginFormatSupported (supported), supported.toStdString());
+}
+
+BOOST_AUTO_TEST_CASE (InternalDelayVariants)
+{
+    auto& manager = test::context()->plugins();
+    manager.scanInternalPlugins();
+
+    for (const int channels : { 1, 2, 4, 6 })
+    {
+        const auto identifier = juce::String (EL_NODE_ID_DELAY) + "." + juce::String (channels) + "ch";
+        const auto desc = manager.getKnownPlugins().getTypeForFile (identifier);
+        BOOST_REQUIRE_MESSAGE (desc != nullptr, identifier.toStdString());
+        BOOST_CHECK_EQUAL (desc->name, "Delay " + juce::String (channels) + "ch");
+        BOOST_CHECK_EQUAL (desc->numInputChannels, channels);
+        BOOST_CHECK_EQUAL (desc->numOutputChannels, channels);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

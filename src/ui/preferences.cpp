@@ -20,6 +20,8 @@
 #include "auth.hpp"
 #include "services/oscservice.hpp"
 #include "ui/buttons.hpp"
+#include "ui/multidevicesettings.hpp"
+#include "ui/virtualcablesettings.hpp"
 #include "ui/viewhelpers.hpp"
 
 namespace element {
@@ -680,7 +682,8 @@ private:
 };
 
 //==============================================================================
-class AudioSettingsComponent : public SettingsPage
+class AudioSettingsComponent : public SettingsPage,
+                               private ChangeListener
 {
 public:
     AudioSettingsComponent (DeviceManager& d)
@@ -689,19 +692,46 @@ public:
     {
         addAndMakeVisible (devs);
         devs.setItemHeight (22);
+        devices.addChangeListener (this);
+        updateMode();
         setSize (300, 400);
     }
 
-    ~AudioSettingsComponent()
+    ~AudioSettingsComponent() override
     {
+        devices.removeChangeListener (this);
     }
 
-    void resized() override { devs.setBounds (getLocalBounds()); }
+    void resized() override
+    {
+        devs.setBounds (getLocalBounds());
+        if (multiDevice != nullptr)
+            multiDevice->setBounds (getLocalBounds());
+    }
 
 private:
-    // element::AudioDeviceSelectorComponent devs;
     juce::AudioDeviceSelectorComponent devs;
-    [[maybe_unused]] DeviceManager& devices;
+    DeviceManager& devices;
+    std::unique_ptr<MultiDeviceSettingsComponent> multiDevice;
+
+    void updateMode()
+    {
+        const auto multi = devices.isMultiDeviceEnabled();
+        if (multi && multiDevice == nullptr)
+            multiDevice = std::make_unique<MultiDeviceSettingsComponent> (devices);
+        else if (! multi)
+            multiDevice.reset();
+
+        devs.setVisible (! multi);
+        if (multiDevice != nullptr)
+            addAndMakeVisible (*multiDevice);
+        resized();
+    }
+
+    void changeListenerCallback (ChangeBroadcaster*) override
+    {
+        updateMode();
+    }
 };
 
 //==============================================================================
@@ -1402,6 +1432,10 @@ Component* Preferences::createPageForName (const String& name)
     {
         return new AudioSettingsComponent (_context.devices());
     }
+    else if (name == ELEMENT_VIRTUAL_CABLES_SETTINGS_NAME)
+    {
+        return new VirtualCableSettingsComponent (_context.devices());
+    }
     else if (name == ELEMENT_PLUGINS_PREFERENCE_NAME)
     {
         return new PluginSettingsComponent (_context);
@@ -1430,6 +1464,7 @@ void Preferences::addDefaultPages()
 
     addPage (ELEMENT_GENERAL_SETTINGS_NAME);
     addPage (ELEMENT_AUDIO_SETTINGS_NAME);
+    addPage (ELEMENT_VIRTUAL_CABLES_SETTINGS_NAME);
     addPage (ELEMENT_MIDI_SETTINGS_NAME);
 #if ! ELEMENT_SE
     addPage (ELEMENT_OSC_SETTINGS_NAME);

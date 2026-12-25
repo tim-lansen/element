@@ -3,6 +3,7 @@
 
 #include "engine/ionode.hpp"
 #include "engine/graphnode.hpp"
+#include "engine/rootgraph.hpp"
 #include "nodes/nodetypes.hpp"
 
 namespace element {
@@ -21,9 +22,37 @@ IONode::~IONode()
 
 void IONode::updateName()
 {
+    if (getPortType() == PortType::Audio && audioDeviceName.isNotEmpty())
+    {
+        setName (audioDeviceName);
+        return;
+    }
+
     String name = getPortType().getName();
     name << " " << String (isInput() ? "In" : "Out");
     setName (name);
+}
+
+void IONode::configureAudioDevice (const String& identifier,
+                                   const String& name,
+                                   int offset,
+                                   int count)
+{
+    audioDeviceIdentifier = identifier;
+    audioDeviceName = name;
+    audioChannelOffset = jmax (0, offset);
+    audioChannelCount = jmax (0, count);
+    audioDeviceStatus = AudioDeviceStatus::available;
+    updateName();
+    refreshPorts();
+}
+
+void IONode::setAudioDeviceStatus (AudioDeviceStatus status)
+{
+    if (audioDeviceStatus == status)
+        return;
+    audioDeviceStatus = status;
+    refreshPorts();
 }
 
 PortType IONode::getPortType() const noexcept
@@ -50,16 +79,32 @@ void IONode::refreshPorts()
     if (auto* const graph = getParentGraph())
     {
         const auto portType = getPortType();
-        int index = 0, channel = 0;
+        const auto totalChannels = graph->getNumPorts (portType, isInput());
+        const auto preserveUnavailableDevice = portType == PortType::Audio
+                                               && audioDeviceStatus != AudioDeviceStatus::available;
+        const auto firstChannel = portType == PortType::Audio
+                                      ? (preserveUnavailableDevice ? audioChannelOffset
+                                                                   : jlimit (0, totalChannels, audioChannelOffset))
+                                      : 0;
+        const auto numChannels = portType == PortType::Audio && audioChannelCount >= 0
+                                     ? (preserveUnavailableDevice
+                                            ? audioChannelCount
+                                            : jmin (audioChannelCount, totalChannels - firstChannel))
+                                     : totalChannels;
+        int index = 0;
 
-        for (int i = 0; i < graph->getNumPorts (getPortType(), isInput()); ++i)
+        for (int channel = 0; channel < numChannels; ++channel)
         {
             String symbol = portType.getSlug(),
                    name = portType.getName();
 
             symbol << "_" << String (isInput() ? "in" : "out") << "_" << String (channel + 1);
             name << " " << String (isInput() ? "In" : "Out") << " " << String (channel + 1);
-            list.add (portType, index++, channel++, symbol, name, ! isInput());
+            if (portType == PortType::Audio)
+                if (auto* root = dynamic_cast<RootGraph*> (graph))
+                    if (const auto deviceName = root->getAudioChannelName (isInput(), firstChannel + channel); deviceName.isNotEmpty())
+                        name = deviceName;
+            list.add (portType, index++, channel, symbol, name, ! isInput());
         }
     }
 
@@ -109,22 +154,25 @@ void IONode::render (RenderContext& rc) // AudioSampleBuffer& buffer, MidiPipe& 
     switch (type)
     {
         case audioOutputNode: {
-            for (int i = jmin (graph->currentAudioOutputBuffer.getNumChannels(),
-                               rc.audio.getNumChannels());
-                 --i >= 0;)
+            if (audioDeviceStatus != AudioDeviceStatus::available)
+                break;
+            const auto available = jmax (0, graph->currentAudioOutputBuffer.getNumChannels() - audioChannelOffset);
+            for (int i = jmin (available, rc.audio.getNumChannels()); --i >= 0;)
             {
-                graph->currentAudioOutputBuffer.addFrom (i, 0, rc.audio, i, 0, rc.audio.getNumSamples());
+                graph->currentAudioOutputBuffer.addFrom (audioChannelOffset + i, 0, rc.audio, i, 0, rc.audio.getNumSamples());
             }
 
             break;
         }
 
         case audioInputNode: {
-            for (int i = jmin (graph->currentAudioInputBuffer->getNumChannels(),
-                               rc.audio.getNumChannels());
-                 --i >= 0;)
+            rc.audio.clear();
+            if (audioDeviceStatus != AudioDeviceStatus::available)
+                break;
+            const auto available = jmax (0, graph->currentAudioInputBuffer->getNumChannels() - audioChannelOffset);
+            for (int i = jmin (available, rc.audio.getNumChannels()); --i >= 0;)
             {
-                rc.audio.copyFrom (i, 0, *graph->currentAudioInputBuffer, i, 0, rc.audio.getNumSamples());
+                rc.audio.copyFrom (i, 0, *graph->currentAudioInputBuffer, audioChannelOffset + i, 0, rc.audio.getNumSamples());
             }
 
             break;
@@ -186,7 +234,7 @@ void IONode::setParentGraph (GraphNode* const newGraph)
 
     // Ensure the parent graph has a minimum port count for this IONode's type.
     // Default: 2 channels for audio (stereo), 1 channel for MIDI.
-    if (graph != nullptr)
+    if (graph != nullptr && dynamic_cast<RootGraph*> (graph) == nullptr)
     {
         const auto portType = getPortType();
         const int currentCount = graph->getNumPorts (portType, isInput());

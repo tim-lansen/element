@@ -28,6 +28,8 @@ public:
     */
     ~GraphNode();
 
+    Context& context() const noexcept { return _context; }
+
     /** Represents a connection between two channels of two nodes in an GraphNode.
 
         To create a connection, use GraphNode::addConnection().

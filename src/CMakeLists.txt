@@ -28,6 +28,11 @@ file(GLOB_RECURSE ELEMENT_SOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp" 
     "${CMAKE_CURRENT_SOURCE_DIR}/*.c")
 
+list(REMOVE_ITEM ELEMENT_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/installer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/asio_installer.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/virtualcable/asiodriver.cpp")
+
 target_sources(element PRIVATE ${ELEMENT_SOURCES})
 
 if(APPLE)
@@ -107,8 +112,16 @@ endif()
 
 if(WIN32 AND ELEMENT_ENABLE_ASIO)
     message("ASIO audio device support enabled")
-    target_include_directories(element PUBLIC "${ASIOSDK_SOURCE_DIR}/common")
+    target_include_directories(element PUBLIC "${asiosdk_SOURCE_DIR}/common")
     target_compile_definitions(element PUBLIC JUCE_ASIO=1)
+endif()
+
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_compile_definitions(element PRIVATE ELEMENT_VIRTUAL_WASAPI=1)
+    if(ELEMENT_ENABLE_ASIO)
+        target_compile_definitions(element PRIVATE ELEMENT_VIRTUAL_ASIO=1)
+    endif()
+    target_link_libraries(element PRIVATE setupapi newdev advapi32 ole32 shell32)
 endif()
 
 # VST2 enable host support

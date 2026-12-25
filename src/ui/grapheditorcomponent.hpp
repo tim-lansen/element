@@ -129,6 +129,7 @@ private:
     AudioProcessorEditor* createEditorForNode (ProcessorPtr node, bool useGenericEditor);
 
     void updateBlockComponents (const bool doPosition = true);
+    void layoutAudioDeviceBlocks();
     void updateConnectorComponents (bool async = false);
 
     void beginConnectorDrag (const uint32 sourceFilterID, const int sourceFilterChannel, const uint32 destFilterID, const int destFilterChannel, const MouseEvent& e);

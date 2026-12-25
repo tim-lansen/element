@@ -6,6 +6,7 @@
 #include <element/ui/content.hpp>
 #include <element/node.hpp>
 #include <element/context.hpp>
+#include <element/devices.hpp>
 
 #include "engine/midiengine.hpp"
 
@@ -840,6 +841,16 @@ void BlockComponent::paint (Graphics& g)
         g.drawRoundedRectangle (box.toFloat(), cornerSize, 1.3f);
     }
 
+    const auto audioDeviceStatus = node.isAudioIONode()
+                                       ? static_cast<AudioDeviceStatus> (
+                                             static_cast<int> (node.getProperty ("audioDeviceStatus", 0)))
+                                       : AudioDeviceStatus::available;
+    if (audioDeviceStatus != AudioDeviceStatus::available)
+    {
+        g.setColour (audioDeviceStatus == AudioDeviceStatus::missing ? Colours::red : Colours::orange);
+        g.drawRoundedRectangle (box.toFloat(), cornerSize, 2.0f);
+    }
+
     auto displayName = node.getDisplayName();
     auto subName = node.hasModifiedName() ? node.getPluginName() : String();
 
@@ -847,7 +858,11 @@ void BlockComponent::paint (Graphics& g)
     {
         if (node.isAudioIONode())
         {
-            subName = String();
+            subName = audioDeviceStatus == AudioDeviceStatus::missing
+                          ? String ("(device not found)")
+                          : audioDeviceStatus == AudioDeviceStatus::disabled
+                                ? String ("(disabled)")
+                                : String();
         }
         else if (node.isMidiInputNode())
         {

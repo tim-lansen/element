@@ -138,6 +138,67 @@ else()
     install(TARGETS element_app DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_executable(element_virtual_wasapi_install
+        src/virtualcable/installer.cpp
+        src/virtualcable/registry.cpp)
+    target_include_directories(element_virtual_wasapi_install PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(element_virtual_wasapi_install PRIVATE setupapi newdev advapi32 ole32)
+    set_target_properties(element_virtual_wasapi_install PROPERTIES
+        OUTPUT_NAME "element-virtual-wasapi-install"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+    add_dependencies(element_app element_virtual_wasapi_install)
+
+    set(ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR
+        "${PROJECT_SOURCE_DIR}/drivers/ElementVirtualCable/x64/$<CONFIG>/ElementVirtualCable")
+    add_custom_command(TARGET element_app POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:element_app>/driver")
+    foreach(driver_artifact ElementVirtualCable.inf ElementVirtualCable.sys ElementVirtualCable.cat)
+        add_custom_command(TARGET element_app POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/${driver_artifact}"
+                    "$<TARGET_FILE_DIR:element_app>/driver")
+    endforeach()
+
+    install(TARGETS element_virtual_wasapi_install RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.inf"
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.sys"
+        "${ELEMENT_VIRTUAL_CABLE_DRIVER_PACKAGE_DIR}/ElementVirtualCable.cat"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}/driver")
+endif()
+
+if(WIN32 AND ELEMENT_ENABLE_ASIO AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_library(element_virtual_asio MODULE
+        src/virtualcable/asiodriver.cpp
+        src/virtualcable/asioregistry.cpp
+        src/virtualcable/sharedmemory.cpp)
+    target_include_directories(element_virtual_asio PRIVATE
+        "${PROJECT_SOURCE_DIR}/src"
+        "${asiosdk_SOURCE_DIR}/common")
+    target_link_libraries(element_virtual_asio PRIVATE advapi32 avrt ole32)
+    set_target_properties(element_virtual_asio PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "ElementVirtualASIO"
+        SUFFIX ".dll"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>"
+        LIBRARY_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+
+    add_executable(element_virtual_asio_install
+        src/virtualcable/asio_installer.cpp
+        src/virtualcable/asioregistry.cpp)
+    target_include_directories(element_virtual_asio_install PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(element_virtual_asio_install PRIVATE advapi32 ole32)
+    set_target_properties(element_virtual_asio_install PROPERTIES
+        OUTPUT_NAME "element-virtual-asio-install"
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:element_app>")
+    add_dependencies(element_app element_virtual_asio element_virtual_asio_install)
+
+    install(TARGETS element_virtual_asio element_virtual_asio_install
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
 if(ELEMENT_BUILD_PLUGINS)
     set(ELEMENT_PLUGIN_FORMATS "AU;LV2;VST3")
     if(ELEMENT_ENABLE_VST2)
