@@ -43,6 +43,14 @@ Return Value:
             m_bUnregisterStream = FALSE;
         }
 
+        if (m_bCableFormatAcquired && m_pMiniport->GetDeviceContext() != NULL)
+        {
+            CableReleasePcmFormat(
+                static_cast<PCABLE_DEVICE_CONTEXT>(m_pMiniport->GetDeviceContext()),
+                m_bCapture);
+            m_bCableFormatAcquired = FALSE;
+        }
+
         m_pMiniport->Release();
         m_pMiniport = NULL;
     }
@@ -197,6 +205,7 @@ Return Value:
     m_pMiniport = NULL;
     m_ulPin = 0;
     m_bUnregisterStream = FALSE;
+    m_bCableFormatAcquired = FALSE;
     m_bCapture = FALSE;
     m_ulDmaBufferSize = 0;
     m_pDmaBuffer = NULL;
@@ -372,6 +381,19 @@ Return Value:
         {
             return ntStatus;
         }
+    }
+
+    if (m_pMiniport->GetDeviceContext() != NULL)
+    {
+        ntStatus = CableAcquirePcmFormat(
+            static_cast<PCABLE_DEVICE_CONTEXT>(m_pMiniport->GetDeviceContext()),
+            m_bCapture,
+            m_pWfExt);
+        if (!NT_SUCCESS(ntStatus))
+        {
+            return ntStatus;
+        }
+        m_bCableFormatAcquired = TRUE;
     }
 
     //
@@ -1424,7 +1446,8 @@ ByteDisplacement - # of bytes to process.
             CableReadPcm(
                 static_cast<PCABLE_DEVICE_CONTEXT>(m_pMiniport->GetDeviceContext()),
                 m_pDmaBuffer + bufferOffset,
-                runWrite);
+                runWrite,
+                m_pWfExt);
         }
         else
         {
@@ -1466,7 +1489,8 @@ ByteDisplacement - # of bytes to process.
             CableWritePcm(
                 static_cast<PCABLE_DEVICE_CONTEXT>(m_pMiniport->GetDeviceContext()),
                 m_pDmaBuffer + bufferOffset,
-                runWrite);
+                runWrite,
+                m_pWfExt);
         }
         else
         {

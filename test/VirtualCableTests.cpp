@@ -4,6 +4,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include "virtualcable/pcmring.hpp"
+#include "virtualcable/pcmstream.hpp"
 #include "virtualcable/sharedmemory.hpp"
 
 #ifdef _WIN32
@@ -61,6 +62,83 @@ std::vector<unsigned char> readBytes (virtualcable::PcmRingState& state,
         copied += chunk.size;
     }
     return result;
+}
+
+void putPcmSample (std::vector<unsigned char>& bytes,
+                   std::size_t sample,
+                   unsigned bits,
+                   std::int64_t value)
+{
+    const auto encoded = static_cast<std::uint32_t> (value);
+    for (unsigned byte = 0; byte < bits / 8; ++byte)
+        bytes[sample * (bits / 8) + byte] = static_cast<unsigned char> (encoded >> (byte * 8));
+}
+
+std::int64_t getPcmSample (const std::vector<unsigned char>& bytes,
+                           std::size_t sample,
+                           unsigned bits)
+{
+    std::uint32_t encoded = 0;
+    for (unsigned byte = 0; byte < bits / 8; ++byte)
+        encoded |= static_cast<std::uint32_t> (bytes[sample * (bits / 8) + byte]) << (byte * 8);
+    std::int64_t value = encoded;
+    if ((encoded & (1u << (bits - 1))) != 0)
+        value -= static_cast<std::int64_t> (1) << bits;
+    return value;
+}
+
+float floatFromBits (std::uint32_t bits)
+{
+    float value = 0;
+    std::memcpy (&value, &bits, sizeof(value));
+    return value;
+}
+
+void checkDriftCompensation (std::uint32_t renderRate, std::uint32_t captureRate)
+{
+    BOOST_TEST_CONTEXT ("render " << renderRate << " Hz, capture " << captureRate << " Hz")
+    {
+        virtualcable::PcmStreamState state;
+        virtualcable::resetPcmStream (state, 1, 4096);
+        std::vector<std::uint32_t> storage (4096, 0);
+        virtualcable::PcmStreamFormat renderFormat;
+        renderFormat.sampleRate = renderRate;
+        renderFormat.channels = 1;
+        renderFormat.bitsPerSample = 16;
+        auto captureFormat = renderFormat;
+        captureFormat.sampleRate = captureRate;
+        const auto renderFrames = renderRate / 50; // 20 ms blocks.
+        const auto captureFrames = captureRate / 50;
+        std::vector<unsigned char> input (renderFrames * 2);
+        std::vector<unsigned char> output (captureFrames * 2);
+        std::uint64_t position = 0;
+
+        for (unsigned block = 0; block < 2000; ++block)
+        {
+            for (std::uint32_t frame = 0; frame < renderFrames; ++frame)
+            {
+                const auto value = (static_cast<std::int64_t> (position + frame) % 2000 - 1000) * 16;
+                putPcmSample (input, frame, 16, value);
+            }
+            position += renderFrames;
+            virtualcable::writePcmStream (state, storage.data(), input.data(),
+                                          static_cast<std::uint32_t> (input.size()), renderFormat);
+            virtualcable::readPcmStream (state, storage.data(), output.data(),
+                                         static_cast<std::uint32_t> (output.size()), captureFormat);
+            if (block == 999)
+            {
+                state.droppedFrames = 0;
+                state.underrunFrames = 0;
+            }
+        }
+
+        BOOST_CHECK_EQUAL (state.droppedFrames, 0);
+        BOOST_CHECK_EQUAL (state.underrunFrames, 0);
+        const auto available = virtualcable::pcmStreamAvailable (state);
+        const auto target = virtualcable::pcmStreamTargetLatency (state);
+        BOOST_CHECK_GE (available, target / 2);
+        BOOST_CHECK_LE (available, target + target / 2);
+    }
 }
 
 } // namespace
@@ -163,6 +241,134 @@ BOOST_AUTO_TEST_CASE (ReportsPlanarOverflowAndUnderflow)
     BOOST_CHECK_EQUAL (header.hostToElement.overruns.load(), 1);
     BOOST_CHECK (! virtualcable::readRing (header, header.hostToElement, storage.data(), output, 1, 1));
     BOOST_CHECK_EQUAL (header.hostToElement.underruns.load(), 1);
+}
+
+BOOST_AUTO_TEST_CASE (RoundTripsAllAdvertisedPcmFormatsThroughFloat)
+{
+    constexpr std::int64_t q31Values[] {
+        -0x80000000ll, -0x40000000ll, 0, 0x40000000ll, 0x7fffffffll
+    };
+    constexpr std::uint32_t rates[] { 22050, 44100, 48000, 96000 };
+    constexpr unsigned bitDepths[] { 16, 24, 32 };
+    constexpr std::uint32_t frames = 64;
+    constexpr std::uint32_t channels = 2;
+
+    for (const auto rate : rates)
+    {
+        for (const auto bits : bitDepths)
+        {
+            BOOST_TEST_CONTEXT (rate << " Hz, " << bits << " bit")
+            {
+                virtualcable::PcmStreamFormat format;
+                format.sampleRate = rate;
+                format.channels = channels;
+                format.bitsPerSample = static_cast<std::uint16_t> (bits);
+                virtualcable::PcmStreamState state;
+                virtualcable::resetPcmStream (state, channels, frames);
+                std::vector<std::uint32_t> storage (frames * channels, 0);
+                std::vector<unsigned char> input (frames * channels * (bits / 8));
+                std::vector<unsigned char> expected (16 * channels * (bits / 8));
+
+                for (std::uint32_t frame = 0; frame < frames; ++frame)
+                {
+                    for (std::uint32_t channel = 0; channel < channels; ++channel)
+                    {
+                        const auto q31 = q31Values[(frame + channel) % 5];
+                        const auto raw = q31 / (1ll << (32 - bits));
+                        putPcmSample (input, frame * channels + channel, bits, raw);
+                        if (frame >= 32 && frame < 48)
+                            putPcmSample (expected, (frame - 32) * channels + channel,
+                                          bits, raw);
+                    }
+                }
+
+                virtualcable::writePcmStream (state, storage.data(), input.data(),
+                                              static_cast<std::uint32_t> (input.size()), format);
+                for (std::size_t sample = 0; sample < storage.size(); ++sample)
+                    BOOST_CHECK_NE (storage[sample], 0x7fc00000u);
+
+                state.readPosition = static_cast<std::uint64_t> (32) << 32;
+                state.primed = true;
+                std::vector<unsigned char> output (expected.size());
+                virtualcable::readPcmStream (state, storage.data(), output.data(),
+                                             static_cast<std::uint32_t> (output.size()), format);
+                BOOST_CHECK_EQUAL_COLLECTIONS (output.begin(), output.end(),
+                                               expected.begin(), expected.end());
+                BOOST_CHECK_EQUAL (state.droppedFrames, 0);
+                BOOST_CHECK_EQUAL (state.underrunFrames, 0);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE (PcmFloatConversionHandlesLimitsAndInvalidValues)
+{
+    BOOST_CHECK_EQUAL (virtualcable::q31ToFloat (0), 0u);
+    BOOST_CHECK_EQUAL (floatFromBits (virtualcable::q31ToFloat (-0x80000000)), -1.0f);
+    BOOST_CHECK_EQUAL (floatFromBits (virtualcable::q31ToFloat (0x40000000)), 0.5f);
+    BOOST_CHECK_EQUAL (floatFromBits (virtualcable::q31ToFloat (-0x40000000)), -0.5f);
+    BOOST_CHECK_EQUAL (virtualcable::floatToQ31 (0x3f800000u), 0x7fffffff);
+    BOOST_CHECK_EQUAL (virtualcable::floatToQ31 (0xbf800000u), -0x80000000);
+    BOOST_CHECK_EQUAL (virtualcable::floatToQ31 (0x7f800000u), 0x7fffffff);
+    BOOST_CHECK_EQUAL (virtualcable::floatToQ31 (0xff800000u), -0x80000000);
+    BOOST_CHECK_EQUAL (virtualcable::floatToQ31 (0x7fc00000u), 0);
+
+    const unsigned char negative24[] { 0x00, 0x00, 0x80 };
+    BOOST_CHECK_EQUAL (virtualcable::pcmToQ31 (negative24, 24), -0x80000000);
+    unsigned char encoded24[3] = {};
+    virtualcable::q31ToPcm (encoded24, 24, -0x80000000);
+    BOOST_CHECK_EQUAL_COLLECTIONS (std::begin (encoded24), std::end (encoded24),
+                                   std::begin (negative24), std::end (negative24));
+}
+
+BOOST_AUTO_TEST_CASE (ResamplesAndCorrectsRateFromQueueOccupancy)
+{
+    virtualcable::PcmStreamState state;
+    virtualcable::resetPcmStream (state, 1, 64);
+    state.renderRate = 48000;
+    state.captureRate = 96000;
+    state.writePosition = 64;
+    state.readPosition = static_cast<std::uint64_t> (48) << 32;
+    state.primed = true;
+    BOOST_CHECK_EQUAL (virtualcable::pcmStreamStep (state, 0), 0x80000000ull);
+
+    const auto nominal = virtualcable::pcmStreamStep (state, 0);
+    state.readPosition = static_cast<std::uint64_t> (32) << 32;
+    BOOST_CHECK_GT (virtualcable::pcmStreamStep (state, 0), nominal);
+    state.readPosition = static_cast<std::uint64_t> (64) << 32;
+    BOOST_CHECK_LT (virtualcable::pcmStreamStep (state, 0), nominal);
+
+    virtualcable::PcmStreamFormat format;
+    format.sampleRate = 48000;
+    format.channels = 1;
+    format.bitsPerSample = 16;
+    std::vector<unsigned char> input (64 * 2);
+    for (std::size_t frame = 0; frame < 64; ++frame)
+        putPcmSample (input, frame, 16, static_cast<std::int64_t> (frame) * 256);
+    std::vector<std::uint32_t> storage (64, 0);
+    virtualcable::clearPcmStream (state);
+    virtualcable::writePcmStream (state, storage.data(), input.data(),
+                                  static_cast<std::uint32_t> (input.size()), format);
+    format.sampleRate = 96000;
+    state.readPosition = static_cast<std::uint64_t> (40) << 32;
+    state.primed = true;
+    std::vector<unsigned char> output (8 * 2);
+    virtualcable::readPcmStream (state, storage.data(), output.data(),
+                                 static_cast<std::uint32_t> (output.size()), format);
+    for (std::size_t frame = 0; frame < 8; ++frame)
+    {
+        const auto actual = getPcmSample (output, frame, 16);
+        const auto expected = static_cast<std::int64_t> (40 * 256 + frame * 128);
+        BOOST_CHECK_LE (actual > expected ? actual - expected : expected - actual, 2);
+    }
+}
+
+BOOST_AUTO_TEST_CASE (BufferAdaptiveResamplingPreventsLongTermDrift)
+{
+    constexpr std::uint32_t rates[] { 22050, 44100, 48000, 96000 };
+    for (const auto renderRate : rates)
+        for (const auto captureRate : rates)
+            checkDriftCompensation (renderRate, captureRate);
 }
 
 #ifdef _WIN32

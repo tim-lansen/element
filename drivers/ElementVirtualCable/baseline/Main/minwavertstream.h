@@ -85,6 +85,7 @@ protected:
     ULONG                       m_ulPin;
     BOOLEAN                     m_bCapture;
     BOOLEAN                     m_bUnregisterStream;
+    BOOLEAN                     m_bCableFormatAcquired;
     ULONG                       m_ulDmaBufferSize;
     BYTE*                       m_pDmaBuffer;
     ULONG                       m_ulNotificationsPerBuffer;

@@ -100,9 +100,12 @@ void ResamplingFifo::read (float* const* destination,
         readPosition = static_cast<double> (juce::jmax<std::int64_t> (0, write - targetLatency));
 
     const auto available = static_cast<double> (write) - readPosition;
-    const auto queueError = juce::jlimit (-1.0, 1.0, (available - targetLatency) / targetLatency);
     const auto nominalRatio = sourceFrameRate / targetFrameRate;
-    const auto ratio = nominalRatio * juce::jlimit (0.98, 1.02, 1.0 + queueError * 0.002);
+    // Writes and reads arrive as whole blocks. Target the latency that should
+    // remain after this read, not the larger pre-read queue occupancy.
+    const auto desiredAvailable = targetLatency + nominalRatio * numFrames;
+    const auto queueError = juce::jlimit (-1.0, 1.0, (available - desiredAvailable) / targetLatency);
+    const auto ratio = nominalRatio * juce::jlimit (0.98, 1.02, 1.0 + queueError * 0.01);
 
     int frame = 0;
     for (; frame < numFrames; ++frame)

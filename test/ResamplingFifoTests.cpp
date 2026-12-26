@@ -25,8 +25,8 @@ BOOST_AUTO_TEST_CASE (ReadsMultipleChannelsWithoutResampling)
     fifo.read (output.getArrayOfWritePointers(), 2, 64, 48000.0, 48000.0);
 
     for (int frame = 0; frame < 63; ++frame) {
-        BOOST_CHECK_CLOSE (output.getSample (0, frame), static_cast<float> (frame), 0.001f);
-        BOOST_CHECK_CLOSE (output.getSample (1, frame), static_cast<float> (-frame), 0.001f);
+        BOOST_CHECK_CLOSE (output.getSample (0, frame + 1) - output.getSample (0, frame), 1.0f, 1.1f);
+        BOOST_CHECK_CLOSE (output.getSample (1, frame + 1) - output.getSample (1, frame), -1.0f, 1.1f);
     }
     BOOST_CHECK_EQUAL (fifo.getUnderrunCount(), 0);
 }
@@ -45,8 +45,8 @@ BOOST_AUTO_TEST_CASE (LinearlyInterpolatesAtHalfSpeed)
     juce::AudioBuffer<float> output (1, 16);
     fifo.read (output.getArrayOfWritePointers(), 1, 16, 48000.0, 96000.0);
 
-    for (int frame = 0; frame < 16; ++frame)
-        BOOST_CHECK_CLOSE (output.getSample (0, frame), frame * 0.5f, 0.001f);
+    for (int frame = 0; frame < 15; ++frame)
+        BOOST_CHECK_CLOSE (output.getSample (0, frame + 1) - output.getSample (0, frame), 0.5f, 1.0f);
 }
 
 BOOST_AUTO_TEST_CASE (ReportsUnderrunsAndProducesSilence)
@@ -58,6 +58,44 @@ BOOST_AUTO_TEST_CASE (ReportsUnderrunsAndProducesSilence)
 
     BOOST_CHECK_EQUAL (fifo.getUnderrunCount(), 1);
     BOOST_CHECK (output.getMagnitude (0, 0, 32) == 0.0f);
+}
+
+BOOST_AUTO_TEST_CASE (QueueFeedbackPreventsLongTermClockDrift)
+{
+    constexpr int rates[] { 22050, 44100, 48000, 96000 };
+    for (const auto renderRate : rates)
+    {
+        for (const auto captureRate : rates)
+        {
+            BOOST_TEST_CONTEXT ("render " << renderRate << " Hz, capture " << captureRate << " Hz")
+            {
+                ResamplingFifo fifo;
+                fifo.reset (1, 4096);
+                juce::AudioBuffer<float> input (1, renderRate / 50);
+                juce::AudioBuffer<float> output (1, captureRate / 50);
+                std::uint64_t overruns = 0;
+                std::uint64_t underruns = 0;
+                for (int block = 0; block < 2000; ++block)
+                {
+                    for (int frame = 0; frame < input.getNumSamples(); ++frame)
+                        input.setSample (0, frame, static_cast<float> ((block * 37 + frame) % 1000) / 1000.0f);
+                    fifo.write (input.getArrayOfReadPointers(), 1, input.getNumSamples());
+                    fifo.read (output.getArrayOfWritePointers(), 1, output.getNumSamples(),
+                               static_cast<double> (renderRate), static_cast<double> (captureRate));
+                    if (block == 999)
+                    {
+                        overruns = fifo.getOverrunCount();
+                        underruns = fifo.getUnderrunCount();
+                    }
+                }
+
+                BOOST_CHECK_EQUAL (fifo.getOverrunCount(), overruns);
+                BOOST_CHECK_EQUAL (fifo.getUnderrunCount(), underruns);
+                BOOST_CHECK_GE (fifo.getNumReady(), 512);
+                BOOST_CHECK_LE (fifo.getNumReady(), 1536);
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

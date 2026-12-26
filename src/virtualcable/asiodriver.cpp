@@ -205,7 +205,7 @@ public:
 
     ASIOError canSampleRate (ASIOSampleRate requestedRate) override
     {
-        static constexpr double rates[] { 32000.0, 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 };
+        static constexpr double rates[] { 22050.0, 32000.0, 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 };
         for (const auto rate : rates)
             if (std::abs (requestedRate - rate) < 0.5)
                 return ASE_OK;
