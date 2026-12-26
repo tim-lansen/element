@@ -73,6 +73,22 @@ public:
         repaint();
     }
 
+    void setHoveredSourceRow (const int row)
+    {
+        const auto newRow = row >= 0 && row < getNumRows() ? row : -1;
+        if (hoveredSourceRow == newRow)
+            return;
+        hoveredSourceRow = newRow;
+
+        auto* quads = findParentComponentOfClass<QuadrantLayout>();
+        if (quads == nullptr)
+            return;
+        if (auto* sources = dynamic_cast<ListBox*> (quads->getQauadrantComponent (QuadrantLayout::Q2)))
+            sources->repaint();
+        if (auto* dests = dynamic_cast<HorizontalListBox*> (quads->getQauadrantComponent (QuadrantLayout::Q4)))
+            dests->repaint();
+    }
+
     void mouseExit (const juce::MouseEvent& ev) override
     {
         PatchMatrixComponent::mouseExit (ev);
@@ -189,6 +205,7 @@ private:
     friend class Destinations;
 
     bool useHighlighting;
+    int hoveredSourceRow = -1;
     MatrixState matrix;
     ValueTree nodeModels;
     ValueTree graphModel;
@@ -210,6 +227,73 @@ private:
         {
             dests->repaintRow (prevCol);
             dests->repaintRow (newCol);
+        }
+    }
+
+    static String getNodeHighlightKey (const Node& node)
+    {
+        if (! node.isValid())
+            return {};
+        if (node.isIONode() && node.hasProperty ("audioDevice"))
+        {
+            auto key = node.getProperty ("audioDevice").toString();
+            if (key.endsWith (":output"))
+                key = key.dropLastCharacters (7);
+            if (key.isNotEmpty())
+                return "device:" + key;
+        }
+        return "node:" + String (node.getNodeId());
+    }
+
+    bool isHoveredNode (const int row, const bool isSource) const
+    {
+        if (hoveredSourceRow < 0 || hoveredSourceRow >= outs.size() || row < 0
+            || row >= (isSource ? outs.size() : ins.size()))
+            return false;
+        const auto hoveredKey = getNodeHighlightKey (getNode (hoveredSourceRow, true));
+        return hoveredKey.isNotEmpty() && hoveredKey == getNodeHighlightKey (getNode (row, isSource));
+    }
+
+    bool isCorrespondingInput (const int row) const
+    {
+        if (! isHoveredNode (row, false))
+            return false;
+        const auto source = getPort (hoveredSourceRow, true);
+        const auto destination = getPort (row, false);
+        return source.getType() == destination.getType()
+               && source.channel() == destination.channel();
+    }
+
+    void drawHoveredNodeOutline (Graphics& g,
+                                 const int row,
+                                 const int width,
+                                 const int height,
+                                 const bool isSource) const
+    {
+        constexpr int thickness = 2;
+        const auto bounds = isSource ? Rectangle<int> (0, 0, width - 1, height - 1)
+                                     : Rectangle<int> (0, 1, width - 1, height - 2);
+        const bool first = ! isHoveredNode (row - 1, isSource);
+        const bool last = ! isHoveredNode (row + 1, isSource);
+        g.setColour (Colors::elemental.brighter().withAlpha (0.9f));
+
+        if (isSource)
+        {
+            g.fillRect (bounds.getX(), bounds.getY(), thickness, bounds.getHeight());
+            g.fillRect (bounds.getRight() - thickness, bounds.getY(), thickness, bounds.getHeight());
+            if (first)
+                g.fillRect (bounds.getX(), bounds.getY(), bounds.getWidth(), thickness);
+            if (last)
+                g.fillRect (bounds.getX(), bounds.getBottom() - thickness, bounds.getWidth(), thickness);
+        }
+        else
+        {
+            g.fillRect (bounds.getX(), bounds.getY(), bounds.getWidth(), thickness);
+            g.fillRect (bounds.getX(), bounds.getBottom() - thickness, bounds.getWidth(), thickness);
+            if (first)
+                g.fillRect (bounds.getX(), bounds.getY(), thickness, bounds.getHeight());
+            if (last)
+                g.fillRect (bounds.getRight() - thickness, bounds.getY(), thickness, bounds.getHeight());
         }
     }
 
@@ -254,14 +338,17 @@ private:
 
         Rectangle<int> r (0, 0, width, height);
 
-        const bool hover = (isSource) ? mouseIsOverRow (rowNumber)
-                                      : mouseIsOverColumn (rowNumber);
+        const bool hover = isSource ? (mouseIsOverRow (rowNumber) || rowNumber == hoveredSourceRow)
+                                    : (mouseIsOverColumn (rowNumber) || isCorrespondingInput (rowNumber));
         g.setColour (rowIsSelected || hover ? Colors::elemental.withAlpha (0.4f) : Colors::widgetBackgroundColor);
 
         if (isSource)
             g.fillRect (0, 0, width - 1, height - 1);
         else
             g.fillRect (0, 1, width - 1, height - 1);
+
+        if (isHoveredNode (rowNumber, isSource))
+            drawHoveredNodeOutline (g, rowNumber, width, height, isSource);
 
         g.setColour (Colours::white);
 
@@ -540,15 +627,36 @@ public:
         setRowHeight (matrix->getRowThickness());
         setModel (this);
         detail::boxInit (*this);
+        addMouseListener (this, true);
     }
 
-    ~Sources() {}
+    ~Sources()
+    {
+        removeMouseListener (this);
+    }
 
     int getNumRows() override { return matrix->getNumRows(); };
 
     void paintListBoxItem (int rowNumber, Graphics& g, int width, int height, bool rowIsSelected) override
     {
         matrix->paintListBoxItem (rowNumber, g, width, height, rowIsSelected, true);
+    }
+
+    void mouseEnter (const MouseEvent& ev) override
+    {
+        updateHoveredRow (ev);
+    }
+
+    void mouseMove (const MouseEvent& ev) override
+    {
+        updateHoveredRow (ev);
+    }
+
+    void mouseExit (const MouseEvent& ev) override
+    {
+        const auto position = ev.getEventRelativeTo (this).position.toInt();
+        if (! getLocalBounds().contains (position))
+            matrix->setHoveredSourceRow (-1);
     }
 
     void listWasScrolled() override
@@ -597,6 +705,12 @@ public:
 #endif
 
 private:
+    void updateHoveredRow (const MouseEvent& ev)
+    {
+        const auto position = ev.getEventRelativeTo (this).position.toInt();
+        matrix->setHoveredSourceRow (getRowContainingPosition (position.x, position.y));
+    }
+
     PatchMatrix* matrix;
     friend class PatchMatrix;
 };
