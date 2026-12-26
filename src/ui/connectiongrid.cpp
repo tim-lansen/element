@@ -215,15 +215,20 @@ private:
 
     String decorateNodeName (const Node& node)
     {
-        if (node.isIONode())
+        if (node.isIONode() && ! node.hasProperty ("audioDevice"))
             return decorateNodeName (node.getParentGraph());
         return node.getDisplayName();
     }
 
     String decoratePortName (const Port& port)
     {
-        if (! port.getNode().isIONode())
+        const auto node = port.getNode();
+        if (! node.isIONode())
             return port.getName();
+
+        if (node.hasProperty ("audioDevice") && port.getType() == PortType::Audio)
+            return String (1 + port.channel());
+
         String res = port.getType().getName();
         res << " " << (1 + port.channel());
         return res;
