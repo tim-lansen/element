@@ -33,7 +33,7 @@ Two cable backends are available:
 - **ASIO cables** expose a user-mode ASIO driver that other ASIO applications can open.
 - **WASAPI cables** use the included Windows audio driver and expose capture and render endpoints to Windows applications.
 
-Cables support configurable names and channel counts from 1 to 256. The preferences page also discovers Element cables that are already installed in the system. WASAPI endpoint names use the `Element in NN` and `Element out NN` convention.
+Cables support configurable names and channel counts from 1 to 256. The preferences page also discovers Element cables that are already installed in the system. WASAPI endpoint names use the `<name> in` and `<name> out` convention.
 
 WASAPI cables support signed PCM at 22050, 44100, 48000, and 96000 Hz with 16, 24, or 32 bits per sample. Audio is converted to interleaved 32-bit float inside the cable. Independent render and capture rates use linear resampling with a buffer-adaptive rate correction of up to 1%, limiting long-term clock drift without allocating memory in the streaming path. Simultaneous streams in the same direction must use the same format. ASIO cables retain their float32 transport and accept the same four requested rates in addition to the previously supported rates.
 

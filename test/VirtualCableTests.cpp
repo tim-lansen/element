@@ -418,10 +418,10 @@ BOOST_AUTO_TEST_CASE (EnumeratesInstalledAsioCables)
 
 BOOST_AUTO_TEST_CASE (NamesWasapiEndpointsByDirection)
 {
-    BOOST_CHECK (virtualcable::cableEndpointDescription (L"VC01", true) == L"Element in 01");
-    BOOST_CHECK (virtualcable::cableEndpointDescription (L"VC01", false) == L"Element out 01");
-    BOOST_CHECK (virtualcable::cableEndpointDescription (L"VC128", true) == L"Element in 128");
-    BOOST_CHECK (virtualcable::cableEndpointDescription (L"Studio", false) == L"Element out");
+    BOOST_CHECK (virtualcable::cableEndpointDescription (L"VC01", true) == L"VC01 in");
+    BOOST_CHECK (virtualcable::cableEndpointDescription (L"VC01", false) == L"VC01 out");
+    BOOST_CHECK (virtualcable::cableEndpointDescription (L"Main", true) == L"Main in");
+    BOOST_CHECK (virtualcable::cableEndpointDescription (L"Studio", false) == L"Studio out");
 }
 
 BOOST_AUTO_TEST_CASE (ParsesAsioJuceUuidIdentifiers)

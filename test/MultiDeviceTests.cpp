@@ -80,12 +80,13 @@ private:
 
 class MockType final : public AudioIODeviceType {
 public:
-    explicit MockType (const String& name) : AudioIODeviceType (name) {}
+    explicit MockType (const String& name, bool separateDirections = true)
+        : AudioIODeviceType (name), separateInputsAndOutputs (separateDirections) {}
     void scanForDevices() override {}
     StringArray getDeviceNames (bool inputs) const override { return { inputs ? "Input Device" : "Output Device" }; }
     int getDefaultDeviceIndex (bool) const override { return 0; }
     int getIndexOfDevice (AudioIODevice*, bool) const override { return 0; }
-    bool hasSeparateInputsAndOutputs() const override { return true; }
+    bool hasSeparateInputsAndOutputs() const override { return separateInputsAndOutputs; }
     AudioIODevice* createDevice (const String& output, const String& input) override
     {
         auto* device = new MockDevice (output + " / " + input, getTypeName());
@@ -94,6 +95,9 @@ public:
     }
 
     std::vector<MockDevice*> created;
+
+private:
+    bool separateInputsAndOutputs = true;
 };
 
 class CaptureCallback final : public AudioIODeviceCallback {
@@ -258,6 +262,63 @@ BOOST_AUTO_TEST_CASE (RoutesAsioCableWithInternalLoopback)
     BOOST_CHECK_EQUAL (capture.capturedInputs[2][0], 102.0f);
     BOOST_CHECK_EQUAL (capture.capturedInputs[3][0], 103.0f);
     device.stop();
+}
+
+BOOST_AUTO_TEST_CASE (MergesIndependentAsioEndpointsWithoutLosingGraphIdentifiers)
+{
+    OwnedArray<AudioIODeviceType> types;
+    types.add (new MockType ("ASIO", false));
+    types.add (new MockType ("Windows Audio"));
+
+    auto input = physical ("ASIO");
+    input.identifier = "asio-input";
+    input.inputDeviceName = "ASIO Device";
+    input.outputDeviceName.clear();
+    auto output = physical ("ASIO");
+    output.identifier = "asio-output";
+    output.outputDeviceName = "ASIO Device";
+    output.inputDeviceName.clear();
+    auto wasapi = physical ("Windows Audio");
+    wasapi.identifier = "wasapi";
+
+    MultiDeviceAudioIODevice device ({ input, output, wasapi }, { types[0], types[1] });
+    BOOST_REQUIRE_EQUAL (static_cast<MockType*> (types[0])->created.size(), 1);
+    BOOST_REQUIRE (device.open (*device.getDefaultInputChannels(),
+                                *device.getDefaultOutputChannels(),
+                                48000.0,
+                                128)
+                       .isEmpty());
+
+    const auto inputs = device.getAudioDeviceEndpoints (true);
+    BOOST_REQUIRE_EQUAL (inputs.size(), 2);
+    BOOST_CHECK_EQUAL (inputs[0].identifier, "asio-input");
+    BOOST_CHECK_EQUAL (inputs[0].name, "ASIO Device");
+    BOOST_CHECK_EQUAL (inputs[0].channelOffset, 0);
+    BOOST_CHECK_EQUAL (inputs[0].numChannels, 2);
+    BOOST_CHECK_EQUAL (inputs[1].identifier, "wasapi");
+    BOOST_CHECK_EQUAL (inputs[1].channelOffset, 2);
+
+    const auto outputs = device.getAudioDeviceEndpoints (false);
+    BOOST_REQUIRE_EQUAL (outputs.size(), 2);
+    BOOST_CHECK_EQUAL (outputs[0].identifier, "asio-output");
+    BOOST_CHECK_EQUAL (outputs[0].name, "ASIO Device");
+    BOOST_CHECK_EQUAL (outputs[0].channelOffset, 0);
+    BOOST_CHECK_EQUAL (outputs[0].numChannels, 2);
+    BOOST_CHECK_EQUAL (outputs[1].identifier, "wasapi");
+    BOOST_CHECK_EQUAL (outputs[1].channelOffset, 2);
+    device.close();
+
+    OwnedArray<AudioIODeviceType> reversedTypes;
+    reversedTypes.add (new MockType ("ASIO", false));
+    reversedTypes.add (new MockType ("Windows Audio"));
+    MultiDeviceAudioIODevice reversed ({ output, input, wasapi }, { reversedTypes[0], reversedTypes[1] });
+    BOOST_REQUIRE_EQUAL (static_cast<MockType*> (reversedTypes[0])->created.size(), 1);
+    BOOST_REQUIRE (reversed.open (*reversed.getDefaultInputChannels(),
+                                 *reversed.getDefaultOutputChannels(),
+                                 48000.0,
+                                 128)
+                       .isEmpty());
+    reversed.close();
 }
 
 BOOST_AUTO_TEST_CASE (SeparatesInputSourcesAndOutputSinks)

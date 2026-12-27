@@ -612,13 +612,7 @@ std::string guidToString (const GUID& guid)
 
 std::wstring cableEndpointDescription (const std::wstring& name, bool render)
 {
-    auto suffix = name.size();
-    while (suffix > 0 && name[suffix - 1] >= L'0' && name[suffix - 1] <= L'9')
-        --suffix;
-
-    std::wstring result = render ? L"Element in" : L"Element out";
-    if (suffix < name.size())
-        result += L" " + name.substr (suffix);
+    std::wstring result = render ? name + L" in" : name + L" out";
     return result;
 }
 

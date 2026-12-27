@@ -14,6 +14,8 @@ using namespace juce;
 struct MultiDeviceAudioIODevice::Slot
 {
     AudioDeviceConfiguration configuration;
+    String inputIdentifier;
+    String outputIdentifier;
     std::unique_ptr<AudioIODevice> device;
     std::unique_ptr<SlotCallback> callback;
     ResamplingFifo inputFifo, outputFifo;
@@ -75,42 +77,73 @@ MultiDeviceAudioIODevice::MultiDeviceAudioIODevice (const std::vector<AudioDevic
                                                     const std::vector<AudioIODeviceType*>& availableTypes)
     : AudioIODevice (DeviceManager::multiDeviceName, DeviceManager::multiDeviceTypeName)
 {
-    auto mergedConfigurations = configurations;
-    for (size_t inputIndex = 0; inputIndex < mergedConfigurations.size(); ++inputIndex)
+    struct PendingConfiguration
     {
-        auto& input = mergedConfigurations[inputIndex];
-        if (! input.enabled || ! input.hasInput() || input.hasOutput())
-            continue;
+        AudioDeviceConfiguration configuration;
+        String inputIdentifier;
+        String outputIdentifier;
+    };
 
-        for (size_t outputIndex = inputIndex + 1; outputIndex < mergedConfigurations.size(); ++outputIndex)
+    std::vector<PendingConfiguration> mergedConfigurations;
+    mergedConfigurations.reserve (configurations.size());
+    for (const auto& configuration : configurations)
+        mergedConfigurations.push_back ({ configuration, configuration.identifier, configuration.identifier });
+
+    size_t inputIndex = 0;
+    while (inputIndex < mergedConfigurations.size())
+    {
+        const auto& input = mergedConfigurations[inputIndex];
+        const auto& configuration = input.configuration;
+        if (! configuration.enabled || ! configuration.hasInput() || configuration.hasOutput())
         {
-            const auto& output = mergedConfigurations[outputIndex];
+            ++inputIndex;
+            continue;
+        }
+
+        bool merged = false;
+        for (size_t outputIndex = 0; outputIndex < mergedConfigurations.size(); ++outputIndex)
+        {
+            const auto& output = mergedConfigurations[outputIndex].configuration;
             if (! output.enabled || output.hasInput() || ! output.hasOutput())
                 continue;
 
-            const auto sameVirtualCable = input.isVirtual() && output.isVirtual()
-                                          && input.getVirtualCableIdentifier() == output.getVirtualCableIdentifier();
-            const auto samePhysicalDevice = ! input.isVirtual() && ! output.isVirtual()
-                                            && input.typeName == output.typeName
-                                            && input.inputDeviceName == output.outputDeviceName;
+            const auto sameVirtualCable = configuration.isVirtual() && output.isVirtual()
+                                          && configuration.getVirtualCableIdentifier() == output.getVirtualCableIdentifier();
+            const auto samePhysicalDevice = ! configuration.isVirtual() && ! output.isVirtual()
+                                            && configuration.typeName == output.typeName
+                                            && configuration.inputDeviceName == output.outputDeviceName;
             if (! sameVirtualCable && ! samePhysicalDevice)
                 continue;
 
-            input.outputDeviceName = output.outputDeviceName;
-            input.outputChannels = output.outputChannels;
-            input.useDefaultOutputChannels = output.useDefaultOutputChannels;
-            mergedConfigurations.erase (mergedConfigurations.begin() + static_cast<std::ptrdiff_t> (outputIndex));
+            auto combined = input;
+            combined.configuration.outputDeviceName = output.outputDeviceName;
+            combined.configuration.outputChannels = output.outputChannels;
+            combined.configuration.useDefaultOutputChannels = output.useDefaultOutputChannels;
+            combined.outputIdentifier = mergedConfigurations[outputIndex].outputIdentifier;
+
+            const auto mergedIndex = std::min (inputIndex, outputIndex);
+            mergedConfigurations[mergedIndex] = std::move (combined);
+            mergedConfigurations.erase (mergedConfigurations.begin()
+                                        + static_cast<std::ptrdiff_t> (std::max (inputIndex, outputIndex)));
+            inputIndex = mergedIndex;
+            merged = true;
             break;
         }
+
+        if (! merged)
+            ++inputIndex;
     }
 
-    for (const auto& configuration : mergedConfigurations)
+    for (const auto& pending : mergedConfigurations)
     {
+        const auto& configuration = pending.configuration;
         if (! configuration.enabled)
             continue;
 
         auto slot = std::make_unique<Slot>();
         slot->configuration = configuration;
+        slot->inputIdentifier = pending.inputIdentifier;
+        slot->outputIdentifier = pending.outputIdentifier;
 
         if (slot->isAsioCable())
         {
@@ -419,7 +452,7 @@ std::vector<AudioDeviceEndpoint> MultiDeviceAudioIODevice::getAudioDeviceEndpoin
             const auto name = configuration.isVirtual()
                                   ? configuration.getDisplayName() + (input ? " in" : " out")
                                   : (input ? configuration.inputDeviceName : configuration.outputDeviceName);
-            endpoints.push_back ({ configuration.identifier,
+            endpoints.push_back ({ input ? slot->inputIdentifier : slot->outputIdentifier,
                                    name,
                                    channelOffset,
                                    activeCount });
