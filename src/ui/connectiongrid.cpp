@@ -245,13 +245,40 @@ private:
         return "node:" + String (node.getNodeId());
     }
 
+    static String getCableHighlightKey (const Node& node)
+    {
+        if (! node.isValid() || ! node.isAudioIONode())
+            return {};
+
+        const auto name = node.getDisplayName().trim();
+        const String inputPrefix ("Element in ");
+        const String outputPrefix ("Element out ");
+        if (name.startsWith (inputPrefix))
+            return "cable:" + name.substring (inputPrefix.length());
+        if (name.startsWith (outputPrefix))
+            return "cable:" + name.substring (outputPrefix.length());
+        if (name.endsWith (" in"))
+            return "cable:" + name.dropLastCharacters (3).trim();
+        if (name.endsWith (" out"))
+            return "cable:" + name.dropLastCharacters (4).trim();
+        return {};
+    }
+
     bool isHoveredNode (const int row, const bool isSource) const
     {
         if (hoveredSourceRow < 0 || hoveredSourceRow >= outs.size() || row < 0
             || row >= (isSource ? outs.size() : ins.size()))
             return false;
-        const auto hoveredKey = getNodeHighlightKey (getNode (hoveredSourceRow, true));
-        return hoveredKey.isNotEmpty() && hoveredKey == getNodeHighlightKey (getNode (row, isSource));
+
+        const auto hoveredNode = getNode (hoveredSourceRow, true);
+        const auto candidateNode = getNode (row, isSource);
+        const auto hoveredKey = getNodeHighlightKey (hoveredNode);
+        if (hoveredKey.isNotEmpty() && hoveredKey == getNodeHighlightKey (candidateNode))
+            return true;
+
+        // Legacy WASAPI cable directions may have independent device IDs.
+        const auto hoveredCable = getCableHighlightKey (hoveredNode);
+        return hoveredCable.isNotEmpty() && hoveredCable == getCableHighlightKey (candidateNode);
     }
 
     bool isCorrespondingInput (const int row) const
@@ -350,7 +377,9 @@ private:
         if (isHoveredNode (rowNumber, isSource))
             drawHoveredNodeOutline (g, rowNumber, width, height, isSource);
 
-        g.setColour (Colours::white);
+        g.setColour (! isSource && isCorrespondingInput (rowNumber)
+                         ? Colors::elemental.brighter (1.0f)
+                         : Colours::white);
 
         if (isSource)
         {

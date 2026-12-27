@@ -803,72 +803,127 @@ void GraphEditorComponent::updateBlockComponents (const bool doPosition)
 void GraphEditorComponent::layoutAudioDeviceBlocks()
 {
     static const Identifier autoLayout ("audioDeviceAutoLayout");
-    std::vector<BlockComponent*> inputs, outputs;
-    bool layoutRequested = false;
+    std::vector<BlockComponent*> fixedBlocks, inputs, outputs, newInputs, newOutputs;
 
     for (int i = 0; i < getNumChildComponents(); ++i)
     {
         auto* block = dynamic_cast<BlockComponent*> (getChildComponent (i));
-        if (block == nullptr || ! block->node.hasProperty ("audioDevice"))
+        if (block == nullptr)
             continue;
 
-        layoutRequested = layoutRequested || static_cast<bool> (block->node.getProperty (autoLayout, false));
+        const bool isDevice = block->node.hasProperty ("audioDevice");
+        const bool needsLayout = isDevice && static_cast<bool> (block->node.getProperty (autoLayout, false));
+        if (! needsLayout)
+            fixedBlocks.push_back (block);
+        if (! isDevice)
+            continue;
+
         if (block->node.isAudioInputNode())
-            inputs.push_back (block);
+            (needsLayout ? newInputs : inputs).push_back (block);
         else if (block->node.isAudioOutputNode())
-            outputs.push_back (block);
+            (needsLayout ? newOutputs : outputs).push_back (block);
     }
 
-    if (! layoutRequested)
+    if (newInputs.empty() && newOutputs.empty())
         return;
 
     const auto byChannelOffset = [] (const BlockComponent* a, const BlockComponent* b) {
         return static_cast<int> (a->node.getProperty ("audioDeviceOffset", 0))
                < static_cast<int> (b->node.getProperty ("audioDeviceOffset", 0));
     };
-    std::stable_sort (inputs.begin(), inputs.end(), byChannelOffset);
-    std::stable_sort (outputs.begin(), outputs.end(), byChannelOffset);
+    std::stable_sort (newInputs.begin(), newInputs.end(), byChannelOffset);
+    std::stable_sort (newOutputs.begin(), newOutputs.end(), byChannelOffset);
 
     constexpr int margin = 24;
     constexpr int horizontalGap = 32;
     constexpr int groupGap = 96;
-    const auto layoutRow = [this, margin, horizontalGap] (const std::vector<BlockComponent*>& blocks, int y) {
-        if (blocks.empty())
-            return y;
-
-        auto rowWidth = horizontalGap * (static_cast<int> (blocks.size()) - 1);
+    const auto rowStart = [] (const std::vector<BlockComponent*>& blocks) {
+        auto y = blocks.empty() ? 0 : blocks.front()->getY();
         for (const auto* block : blocks)
-            rowWidth += block->getWidth();
+            y = jmin (y, block->getY());
+        return y;
+    };
+    const auto rowEnd = [] (const std::vector<BlockComponent*>& blocks) {
+        auto right = 0;
+        for (const auto* block : blocks)
+            right = jmax (right, block->getRight());
+        return right;
+    };
+    const auto rowBottom = [] (const std::vector<BlockComponent*>& blocks) {
+        auto bottom = 0;
+        for (const auto* block : blocks)
+            bottom = jmax (bottom, block->getBottom());
+        return bottom;
+    };
 
-        auto x = jmax (margin, (getWidth() - rowWidth) / 2);
+    const auto layoutRow = [this, &fixedBlocks, rowEnd, margin, horizontalGap] (const std::vector<BlockComponent*>& blocks,
+                                                                       const std::vector<BlockComponent*>& existing,
+                                                                       const int y) {
+        auto x = rowEnd (existing) + horizontalGap;
+        if (existing.empty())
+        {
+            auto rowWidth = horizontalGap * (static_cast<int> (blocks.size()) - 1);
+            for (const auto* block : blocks)
+                rowWidth += block->getWidth();
+            x = jmax (margin, (getWidth() - rowWidth) / 2);
+        }
+
         auto bottom = y;
         for (auto* block : blocks)
         {
             block->moveBlockTo (x, y);
-            x += block->getWidth() + horizontalGap;
+            bool collision;
+            do
+            {
+                collision = false;
+                for (const auto* fixed : fixedBlocks)
+                {
+                    if (! block->getBounds().intersects (fixed->getBounds()))
+                        continue;
+                    x = jmax (x, fixed->getRight() + horizontalGap);
+                    block->moveBlockTo (x, y);
+                    collision = true;
+                }
+            } while (collision);
+
+            fixedBlocks.push_back (block);
+            x = block->getRight() + horizontalGap;
             bottom = jmax (bottom, block->getBottom());
         }
         return bottom;
     };
 
-    const auto inputsBottom = layoutRow (inputs, margin);
-    auto outputsY = margin;
-    if (inputs.empty())
+    auto inputsBottom = rowBottom (inputs);
+    if (! newInputs.empty())
     {
-        auto outputHeight = 0;
-        for (const auto* block : outputs)
-            outputHeight = jmax (outputHeight, block->getHeight());
-        outputsY = jmax (margin, getHeight() - outputHeight - margin);
+        const auto y = inputs.empty() ? margin : rowStart (inputs);
+        inputsBottom = jmax (inputsBottom, layoutRow (newInputs, inputs, y));
     }
-    else
-    {
-        outputsY = inputsBottom + groupGap;
-    }
-    layoutRow (outputs, outputsY);
 
-    for (auto* block : inputs)
+    if (! newOutputs.empty())
+    {
+        auto y = 0;
+        if (! outputs.empty())
+        {
+            y = rowStart (outputs);
+        }
+        else if (inputs.empty() && newInputs.empty())
+        {
+            auto outputHeight = 0;
+            for (const auto* block : newOutputs)
+                outputHeight = jmax (outputHeight, block->getHeight());
+            y = jmax (margin, getHeight() - outputHeight - margin);
+        }
+        else
+        {
+            y = inputsBottom + groupGap;
+        }
+        layoutRow (newOutputs, outputs, y);
+    }
+
+    for (auto* block : newInputs)
         block->node.data().removeProperty (autoLayout, nullptr);
-    for (auto* block : outputs)
+    for (auto* block : newOutputs)
         block->node.data().removeProperty (autoLayout, nullptr);
     ensureSize();
 }

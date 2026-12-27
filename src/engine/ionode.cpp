@@ -80,14 +80,18 @@ void IONode::refreshPorts()
     {
         const auto portType = getPortType();
         const auto totalChannels = graph->getNumPorts (portType, isInput());
-        const auto preserveUnavailableDevice = portType == PortType::Audio
-                                               && audioDeviceStatus != AudioDeviceStatus::available;
+        const auto rangeExceedsGraph = portType == PortType::Audio && audioChannelCount > 0
+                                       && (audioChannelOffset >= totalChannels
+                                           || audioChannelCount > totalChannels - audioChannelOffset);
+        const auto preserveDeviceRange = portType == PortType::Audio
+                                         && (audioDeviceStatus != AudioDeviceStatus::available
+                                             || rangeExceedsGraph);
         const auto firstChannel = portType == PortType::Audio
-                                      ? (preserveUnavailableDevice ? audioChannelOffset
-                                                                   : jlimit (0, totalChannels, audioChannelOffset))
+                                      ? (preserveDeviceRange ? audioChannelOffset
+                                                             : jlimit (0, totalChannels, audioChannelOffset))
                                       : 0;
         const auto numChannels = portType == PortType::Audio && audioChannelCount >= 0
-                                     ? (preserveUnavailableDevice
+                                     ? (preserveDeviceRange
                                             ? audioChannelCount
                                             : jmin (audioChannelCount, totalChannels - firstChannel))
                                      : totalChannels;

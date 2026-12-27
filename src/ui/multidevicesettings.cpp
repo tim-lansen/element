@@ -205,7 +205,10 @@ private:
                 deviceBox.addItem (name, itemId++);
         }
 
-        deviceBox.setText (deviceName(), dontSendNotification);
+        if (deviceName().isEmpty())
+            deviceBox.setSelectedId (1, dontSendNotification);
+        else
+            deviceBox.setText (deviceName(), dontSendNotification);
     }
 };
 
@@ -306,6 +309,9 @@ void MultiDeviceSettingsComponent::layoutRows()
 void MultiDeviceSettingsComponent::refreshFromManager()
 {
     configurations = separateDirections (devices.getDeviceConfigurations());
+    configurationInputs.clear();
+    for (const auto& configuration : configurations)
+        configurationInputs.push_back (configuration.hasInput());
     rebuildRows();
 
     sampleRateBox.clear (dontSendNotification);
@@ -338,7 +344,8 @@ void MultiDeviceSettingsComponent::rebuildRows()
         for (size_t index = 0; index < configurations.size(); ++index)
         {
             auto& configuration = configurations[index];
-            const bool matches = kind == DeviceRow::Kind::input ? configuration.hasInput() : configuration.hasOutput();
+            jassert (configurationInputs.size() == configurations.size());
+            const bool matches = configurationInputs[index] == (kind == DeviceRow::Kind::input);
             if (! matches)
                 continue;
 
@@ -381,7 +388,10 @@ void MultiDeviceSettingsComponent::removeRow (int index)
     }
 
     if (! configuration.hasInput() && ! configuration.hasOutput())
+    {
         configurations.erase (configurations.begin() + static_cast<std::ptrdiff_t> (configurationIndex));
+        configurationInputs.erase (configurationInputs.begin() + static_cast<std::ptrdiff_t> (configurationIndex));
+    }
     rebuildRows();
 }
 
@@ -399,13 +409,12 @@ void MultiDeviceSettingsComponent::addPhysicalDevice (bool input)
             continue;
 
         configuration.typeName = type->getTypeName();
-        const auto index = jlimit (0, names.size() - 1, type->getDefaultDeviceIndex (input));
-        (input ? configuration.inputDeviceName : configuration.outputDeviceName) = names[index];
         break;
     }
     if (configuration.typeName.isNotEmpty())
     {
         configurations.push_back (configuration);
+        configurationInputs.push_back (input);
         rebuildRows();
     }
 }
@@ -413,7 +422,11 @@ void MultiDeviceSettingsComponent::addPhysicalDevice (bool input)
 void MultiDeviceSettingsComponent::applyChanges()
 {
     const ScopedValueSetter<bool> guard (applying, true);
-    auto error = devices.setDeviceConfigurations (configurations);
+    std::vector<AudioDeviceConfiguration> selectedConfigurations;
+    for (const auto& configuration : configurations)
+        if (configuration.hasInput() || configuration.hasOutput())
+            selectedConfigurations.push_back (configuration);
+    auto error = devices.setDeviceConfigurations (selectedConfigurations);
     auto setup = devices.getAudioDeviceSetup();
     if (sampleRateBox.getSelectedId() > 0)
         setup.sampleRate = sampleRateBox.getSelectedId();

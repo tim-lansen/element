@@ -115,6 +115,41 @@ BOOST_AUTO_TEST_CASE (CreatesDeviceNodes)
     BOOST_CHECK (static_cast<bool> (savedInput.getProperty ("audioDeviceAutoLayout", false)));
 }
 
+BOOST_AUTO_TEST_CASE (KeepsDevicePortsWhileAggregateChannelCountCatchesUp)
+{
+    Context context (RunMode::Standalone);
+    auto* root = new TestRootGraph (context);
+    ProcessorPtr rootOwner (root);
+    root->outputs.clear();
+    root->setNumPorts (PortType::Audio, 4, true, false);
+    root->setNumPorts (PortType::Audio, 0, false, false);
+
+    RootGraphManager manager (*root, context.plugins());
+    manager.setNodeModel (Node::createDefaultGraph ("Test"));
+
+    // A newly opened endpoint can be synchronized before AudioEngine updates
+    // the root graph's aggregate channel count from four to six.
+    root->inputs.push_back ({ "input-c", "Input C", 4, 2 });
+    manager.setNodeModel (manager.getGraphModel());
+
+    ProcessorPtr thirdInput;
+    for (int i = 0; i < root->getNumNodes(); ++i)
+    {
+        auto node = root->getNode (i);
+        if (auto* io = dynamic_cast<IONode*> (node))
+            if (io->getAudioDeviceIdentifier() == "input-c")
+                thirdInput = node;
+    }
+
+    BOOST_REQUIRE (thirdInput != nullptr);
+    BOOST_CHECK_EQUAL (thirdInput->getNumAudioOutputs(), 2);
+    BOOST_CHECK_EQUAL (root->getNumPorts (PortType::Audio, true), 4);
+
+    root->setNumPorts (PortType::Audio, 6, true, false);
+    BOOST_CHECK_EQUAL (thirdInput->getNumAudioOutputs(), 2);
+    BOOST_CHECK_EQUAL (root->getNumPorts (PortType::Audio, true), 6);
+}
+
 BOOST_AUTO_TEST_CASE (KeepsMissingAndDisabledDeviceNodesWithoutActiveChannels)
 {
     Context context (RunMode::Standalone);

@@ -22,6 +22,7 @@ private:
     class DeviceRow;
     DeviceManager& devices;
     std::vector<AudioDeviceConfiguration> configurations;
+    std::vector<bool> configurationInputs;
     juce::OwnedArray<DeviceRow> rows;
     juce::Component content;
     juce::Viewport viewport;
